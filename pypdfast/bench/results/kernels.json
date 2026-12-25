@@ -1,0 +1,68 @@
+[
+ {
+  "case": "PNG Paeth, RGB",
+  "bytes": 6220800,
+  "pypdf_s": 0.6217342652380466,
+  "pypdfast_s": 0.004013523459434509
+ },
+ {
+  "case": "PNG Average, RGB",
+  "bytes": 6220800,
+  "pypdf_s": 0.39181874319911003,
+  "pypdfast_s": 0.003345215693116188
+ },
+ {
+  "case": "PNG Sub, RGB",
+  "bytes": 6220800,
+  "pypdf_s": 0.2531949169933796,
+  "pypdfast_s": 0.0009913966059684753
+ },
+ {
+  "case": "PNG Up, RGB",
+  "bytes": 6220800,
+  "pypdf_s": 0.011058792471885681,
+  "pypdfast_s": 0.00014478713274002075
+ },
+ {
+  "case": "PNG Paeth, grey",
+  "bytes": 2073600,
+  "pypdf_s": 0.2020898014307022,
+  "pypdfast_s": 0.0040105655789375305
+ },
+ {
+  "case": "TIFF predictor, RGB *",
+  "bytes": 6220800,
+  "pypdf_s": 0.34818901121616364,
+  "pypdfast_s": 0.011513575911521912
+ },
+ {
+  "case": "LZW, text",
+  "bytes": 1000000,
+  "pypdf_s": 0.15068091824650764,
+  "pypdfast_s": 0.001238211989402771
+ },
+ {
+  "case": "LZW, grey image",
+  "bytes": 1000000,
+  "pypdf_s": 0.0920353401452303,
+  "pypdfast_s": 0.0007467884570360184
+ },
+ {
+  "case": "RunLength, 4-level image",
+  "bytes": 2073600,
+  "pypdf_s": 0.004676811397075653,
+  "pypdfast_s": 0.00014472566545009613
+ },
+ {
+  "case": "ASCII85",
+  "bytes": 6220800,
+  "pypdf_s": 0.4525042362511158,
+  "pypdfast_s": 0.007027069106698036
+ },
+ {
+  "case": "RC4 (no cryptography package)",
+  "bytes": 6220800,
+  "pypdf_s": 0.4910531882196665,
+  "pypdfast_s": 0.006669137626886368
+ }
+]

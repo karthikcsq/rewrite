@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pypdfast"
+version = "0.2.0"
+description = "Rust stream decoders for pypdf"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pypdf>=6.13.2"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "pypdfast._native"
