@@ -30,7 +30,9 @@ With 4 cores pulls were 1.6x to 2.1x faster. A 6 GB PyTorch layer unpacks in 3.5
 
 What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
 
-It uses up to 1.5 GB of memory during a large layer on 16 cores and under 100 MB when idle.
+It used up to 1 GB of memory while unpacking the PyTorch layer, and under 100 MB when idle.
+
+`bench/builds.py` repeats the build comparison with a slightly smaller Python layer.
 
 ## Install
 
@@ -38,6 +40,8 @@ It uses up to 1.5 GB of memory during a large layer on 16 cores and under 100 MB
 2. Merge `install/containerd.toml` into `/etc/containerd/config.toml`.
 3. Copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`.
 4. Restart containerd and Docker. Running containers stop unless live restore is on.
+
+These settings ran in containers. The systemd units themselves are untested.
 
 `journalctl -u layerfast` shows a line per layer. To undo, remove the three files' changes and restart.
 
