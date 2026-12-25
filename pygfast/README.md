@@ -33,6 +33,14 @@ Pygments 2.21.1, Python 3.12, one core of a Ryzen AI Max+ 395. `highlight()` to 
 
 Over the example files of 457 lexers the median is 8.5x, and the total goes from 1950 to 206 ms.
 
+On GitHub's CI machines, one run each, so compare speedups within a column only:
+
+| | ARM Linux | Apple silicon | Windows x86-64 | Linux x86-64 |
+|---|---:|---:|---:|---:|
+| Median | 9.4x | 8.9x | 9.7x | 10.9x |
+| All files | 10.6x | 6.8x | 8.4x | 7.9x |
+| Python | 19x | 17x | 21x | 18x |
+
 What gains little or nothing:
 
 - Lexers with a Python loop of their own, such as Delphi and RobotFramework, or a Python callback for most tokens, such as YAML.
@@ -47,7 +55,7 @@ Tokens, HTML and the type of exceptions match Pygments. Whatever the Rust code d
 
 - `tests/test_same.py` compares both for every lexer on snippets, shuffled text and Pygments' example files. It also covers HTML options, JSON, and lexers written to use each feature a plugin can.
 - `tests/test_regex.py` compares the regex engine to `re`, groups included, on every pattern in Pygments' regex lexers and 40,000 random ones.
-- Both pass on x86-64 Linux with Pygments 2.17.2, 2.18.0, 2.19.0 to 2.19.2, 2.20.0, 2.21.0, 2.21.1 and master at `441cdc1`, and with Python 3.11 to 3.14. Before 2.20 the Devicetree and Luau lexers were left out, because Pygments' own code does not finish on some of the texts.
+- Both pass on x86-64 Linux with Pygments 2.17.2, 2.18.0, 2.19.0 to 2.19.2, 2.20.0, 2.21.0, 2.21.1 and master at `441cdc1`, and with Python 3.11, 3.12, 3.13 and 3.14. On ARM Linux, macOS (Apple silicon) and Windows (x86-64) both pass with 2.21.1 and Python 3.12. Before 2.20 the Devicetree and Luau lexers were left out, because Pygments' own code does not finish on some of the texts.
 - Pygments' own tests on master give the same 5,791 passes with pygfast enabled.
 - The CPython docs come out the same on all 553 pages.
 
@@ -60,7 +68,7 @@ Python 3.10 is not supported: its `re` reports wrong group positions for some pa
 Pygments spends its time calling `re` once per rule at each position, in Python, and most rules fail. pygfast compiles a lexer's table on first use:
 
 - `src/parse.rs` and `src/program.rs` are a backtracking matcher for Python's regex syntax. It has to backtrack in the same order as `re` to find the same match, so the `regex` crate would not do. Character properties are read from the running Python, so Unicode versions agree.
-- `src/table.rs` keeps, for each state and next character, the rules that can match there. Most positions try one or two.
+- `src/table.rs` keeps, for each state and next character, the rules that can match there. On `inspect.py` the Python lexer tries 34 rules per token in Pygments and 7 here. The Rust and HTML lexers try 1.6 here.
 - `src/stream.rs` is the loop. A lexer inside a lexer runs without Python. Python callbacks get a match object that behaves as `re.Match`.
 - `src/html.rs` reads the token stream directly, so tokens on the way to HTML never become Python objects.
 
