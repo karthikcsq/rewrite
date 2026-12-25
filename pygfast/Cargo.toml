@@ -1,0 +1,17 @@
+[package]
+name = "pygfast"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+
+[profile.release]
+lto = true
+codegen-units = 1

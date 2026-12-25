@@ -5,6 +5,7 @@ Slow libraries, rewritten to be fast. Each folder is one project with its own RE
 | Project | Replaces | Speedup |
 |---|---|---|
 | [pypdfast](pypdfast/README.md) | [pypdf](https://github.com/py-pdf/pypdf)'s stream decoders | 5x to 72x on extracting images from PDFs, none on text |
+| [pygfast](pygfast/README.md) | [Pygments](https://github.com/pygments/pygments)'s lexing loop, regexes and HTML output | median 8.5x over 457 languages, 0.8x to 26x; no gain on a Sphinx build |
 
 ## Rules for a rewrite
 

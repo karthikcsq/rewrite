@@ -1,0 +1,28 @@
+name: pygfast
+on:
+  workflow_dispatch: # by hand: one run costs macOS and Windows minutes
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: pygfast
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install "maturin>=1.9,<2" pytest pygments==2.21.1
+      - run: git -c core.autocrlf=false clone -q --depth 1 -b 2.21.1 https://github.com/pygments/pygments ../examples
+      - run: maturin build --release -o dist && pip install --no-deps dist/*.whl
+      - run: python -m pytest -q tests --examples=../examples/tests/examplefiles
+      - run: python bench/lexers.py ../examples/tests/examplefiles

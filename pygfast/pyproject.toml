@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pygfast"
+version = "0.1.0"
+description = "Rust regex engine and lexer loop for Pygments"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["pygments>=2.17.2"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "pygfast._native"
