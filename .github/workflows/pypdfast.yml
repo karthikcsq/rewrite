@@ -1,8 +1,6 @@
 name: pypdfast
 on:
-  push:
-    paths: ["pypdfast/**", ".github/workflows/pypdfast.yml"]
-  workflow_dispatch:
+  workflow_dispatch: # by hand: one run costs macOS and Windows minutes
 permissions:
   contents: read
 jobs:
@@ -18,9 +16,9 @@ jobs:
         shell: bash
         working-directory: pypdfast
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install "maturin>=1.9,<2" pytest pillow numpy pypdf==7.4.2

@@ -1,1 +1,15 @@
 # rewrite
+
+Slow libraries, rewritten to be fast. Each folder is one project with its own README, tests and benchmark.
+
+| Project | Replaces | Speedup |
+|---|---|---|
+| [pypdfast](pypdfast/README.md) | [pypdf](https://github.com/py-pdf/pypdf)'s stream decoders | 5x to 72x on extracting images from PDFs, none on text |
+
+## Rules for a rewrite
+
+- Check first that nobody has published one.
+- Keep the original API, so existing code changes by a line or two.
+- Match the original's output and errors, and test both on the same random and damaged input.
+- Benchmark whole operations as well as the inner loop, and list what did not get faster.
+- Use Rust, so one source builds for x86-64 and ARM on Linux, macOS and Windows. Use assembly only where a benchmark shows it is worth a second copy.
