@@ -1,0 +1,84 @@
+//! Packs and unpacks container image layers for containerd and Docker.
+mod changes;
+mod entry;
+mod gzip;
+mod header;
+mod inflate;
+mod ordered;
+mod pack;
+mod service;
+mod sys;
+mod unpack;
+
+use std::error::Error;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use unpack::{Format, Whiteouts};
+
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+const USAGE: &str = "layerfast serve [--socket PATH] [--containerd PATH] [--content DIR]
+layerfast diff UPPER [LOWER...] [--gzip]      write a layer to stdout, lowers topmost first
+layerfast apply DIR [LOWER...] [--bottom]     unpack a layer from stdin into an empty DIR
+layerfast --version";
+
+fn raise_file_limit() {
+    unsafe {
+        let mut l: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) == 0 {
+            l.rlim_cur = l.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &l);
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    raise_file_limit();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let option = |name: &str, default: &str| -> PathBuf {
+        let at = args.iter().position(|a| a == name);
+        at.and_then(|i| args.get(i + 1)).map_or(default, |v| v).into()
+    };
+    let flag = |name: &str| args.iter().any(|a| a == name);
+    let paths: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
+    match args.first().map(String::as_str) {
+        Some("serve") => {
+            let config = service::Config {
+                socket: option("--socket", "/run/layerfast/layerfast.sock"),
+                containerd: option("--containerd", "/run/containerd/containerd.sock"),
+                content: option("--content", "/var/lib/containerd/io.containerd.content.v1.content"),
+            };
+            tokio::runtime::Runtime::new()?.block_on(service::serve(config))
+        }
+        Some("diff") if !paths.is_empty() => {
+            let plan = changes::plan(&paths[0], &paths[1..], None)?;
+            let mut out = std::io::stdout().lock();
+            let digest = pack::pack(&plan, flag("--gzip"), |b| out.write_all(&b))?;
+            eprintln!("{digest}");
+            Ok(())
+        }
+        Some("apply") if !paths.is_empty() => {
+            let mut blob = Vec::new();
+            std::io::stdin().read_to_end(&mut blob)?;
+            let format = match blob.as_slice() {
+                [0x1f, 0x8b, ..] => Format::Gzip,
+                [0x28, 0xb5, 0x2f, 0xfd, ..] => Format::Zstd,
+                _ => Format::Plain,
+            };
+            let whiteouts = if flag("--bottom") { Whiteouts::None } else { Whiteouts::Overlay };
+            let root: &Path = &paths[0];
+            let u = unpack::unpack(&blob, format, root, &paths[1..], whiteouts, false)?;
+            eprintln!("{} {}", u.digest, u.size);
+            Ok(())
+        }
+        Some("--version") => {
+            println!("layerfast {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(2)
+        }
+    }
+}

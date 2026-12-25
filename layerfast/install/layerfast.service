@@ -1,0 +1,12 @@
+[Unit]
+Description=Fast image layers for containerd and Docker
+Before=containerd.service
+
+[Service]
+ExecStart=/usr/local/bin/layerfast serve
+Restart=always
+RestartSec=100ms
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

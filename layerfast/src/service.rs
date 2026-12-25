@@ -1,0 +1,425 @@
+//! containerd's diff service, served on a local socket.
+use crate::changes::{self, unsupported};
+use crate::pack::pack;
+use crate::unpack::{Format, Whiteouts, unpack};
+use content::content_client::ContentClient;
+use content::{AbortRequest, Info, UpdateRequest, WriteAction, WriteContentRequest};
+use diff::diff_server::{Diff, DiffServer};
+use diff::{ApplyRequest, ApplyResponse, DiffRequest, DiffResponse};
+use leases::leases_client::LeasesClient;
+use std::collections::HashMap;
+use std::io::{Error, Result as IoResult};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
+use tonic::transport::{Channel, Endpoint, Server, Uri};
+use tonic::{Code, Request, Response, Status};
+use types::{Descriptor, Mount};
+
+#[allow(clippy::all)]
+#[allow(dead_code)]
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/proto.rs"));
+}
+use proto::containerd::services::{content::v1 as content, diff::v1 as diff, leases::v1 as leases};
+use proto::containerd::types;
+
+const UNCOMPRESSED: &str = "containerd.io/uncompressed";
+const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+
+pub struct Config {
+    pub socket: PathBuf,
+    pub containerd: PathBuf,
+    pub content: PathBuf,
+}
+
+/// The directories of an overlay mount.
+#[derive(Default, Debug, PartialEq)]
+struct Overlay {
+    upper: Option<PathBuf>,
+    /// Topmost first.
+    lower: Vec<PathBuf>,
+}
+
+fn overlay(m: &Mount) -> IoResult<Overlay> {
+    let mut o = Overlay::default();
+    for opt in &m.options {
+        if let Some(u) = opt.strip_prefix("upperdir=") {
+            o.upper = Some(u.into());
+        } else if let Some(l) = opt.strip_prefix("lowerdir=") {
+            if l.contains("::") || l.contains('\\') {
+                return Err(unsupported("an escaped lowerdir"));
+            }
+            o.lower = l.split(':').map(PathBuf::from).collect();
+        } else if !opt.starts_with("workdir=")
+            && !matches!(&**opt, "index=off" | "userxattr" | "volatile" | "redirect_dir=off")
+        {
+            return Err(unsupported(format!("overlay option {opt}")));
+        }
+    }
+    Ok(o)
+}
+
+/// All layers of a mounted snapshot, topmost first.
+fn layers(m: &Mount) -> IoResult<Vec<PathBuf>> {
+    match m.r#type.as_str() {
+        "bind" => Ok(vec![PathBuf::from(&m.source)]),
+        "overlay" => {
+            let o = overlay(m)?;
+            Ok(o.upper.into_iter().chain(o.lower).collect())
+        }
+        t => Err(unsupported(format!("mount type {t}"))),
+    }
+}
+
+/// The one directory that `right` has and `left` has not, and those below it.
+fn changed(left: &[Mount], right: &[Mount]) -> IoResult<(PathBuf, Vec<PathBuf>)> {
+    let (below, all) = match (left, right) {
+        ([], [r]) if r.r#type == "bind" => (Vec::new(), layers(r)?),
+        ([l], [r]) if r.r#type == "overlay" => (layers(l)?, layers(r)?),
+        _ => return Err(unsupported("more than one mount")),
+    };
+    match all.split_first() {
+        Some((top, rest)) if rest == below => Ok((top.clone(), below)),
+        _ => Err(unsupported("snapshots more than one layer apart")),
+    }
+}
+
+fn format_of(media: &str, blob: &[u8]) -> IoResult<Format> {
+    let found = if blob.starts_with(&[0x1f, 0x8b, 8]) {
+        Format::Gzip
+    } else if blob.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        Format::Zstd
+    } else {
+        Format::Plain
+    };
+    let said = match media {
+        "application/vnd.docker.image.rootfs.diff.tar" | "application/vnd.docker.image.rootfs.foreign.diff.tar" => {
+            return Ok(found);
+        }
+        "application/vnd.docker.image.rootfs.diff.tar.gzip"
+        | "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip"
+        | "application/vnd.oci.image.layer.v1.tar+gzip"
+        | "application/vnd.oci.image.layer.nondistributable.v1.tar+gzip" => Format::Gzip,
+        "application/vnd.docker.image.rootfs.diff.tar.zstd"
+        | "application/vnd.oci.image.layer.v1.tar+zstd"
+        | "application/vnd.oci.image.layer.nondistributable.v1.tar+zstd" => Format::Zstd,
+        LAYER | "application/vnd.oci.image.layer.nondistributable.v1.tar" => Format::Plain,
+        m => return Err(unsupported(format!("media type {m}"))),
+    };
+    if said == found { Ok(said) } else { Err(unsupported("contents that do not match the media type")) }
+}
+
+/// Runs `f` on its own thread and gives the memory it used back to the system.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> IoResult<T> + Send + 'static) -> Result<T, Status> {
+    let r = tokio::task::spawn_blocking(|| {
+        let r = f();
+        rayon::broadcast(|_| unsafe { libmimalloc_sys::mi_collect(true) });
+        unsafe { libmimalloc_sys::mi_collect(true) };
+        r
+    });
+    Ok(r.await.map_err(|e| Status::internal(e.to_string()))??)
+}
+
+/// A file mapped into memory.
+struct Mapped(*const u8, usize);
+unsafe impl Send for Mapped {}
+unsafe impl Sync for Mapped {}
+
+impl Mapped {
+    fn open(p: &Path) -> IoResult<Mapped> {
+        use std::os::fd::AsRawFd;
+        let f = std::fs::File::open(p)?;
+        let len = f.metadata()?.len() as usize;
+        if len == 0 {
+            return Err(unsupported("an empty blob"));
+        }
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, f.as_raw_fd(), 0) };
+        if at == libc::MAP_FAILED { Err(Error::last_os_error()) } else { Ok(Mapped(at.cast(), len)) }
+    }
+}
+
+impl std::ops::Deref for Mapped {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        // Content store blobs are written once and then only renamed or deleted.
+        unsafe { std::slice::from_raw_parts(self.0, self.1) }
+    }
+}
+
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        unsafe { libc::munmap(self.0.cast_mut().cast(), self.1) };
+    }
+}
+
+struct Service {
+    config: Config,
+    channel: Channel,
+    refs: AtomicU64,
+}
+
+/// "Not implemented" makes containerd use its own code, so every failure here
+/// costs time and not correctness.
+fn decline(what: &str, why: impl std::fmt::Display) -> Status {
+    eprintln!("layerfast: {what} left to containerd: {why}");
+    Status::unimplemented(why.to_string())
+}
+
+fn seconds(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64()
+}
+
+impl Service {
+    fn request<T>(&self, body: T, namespace: &str, lease: Option<&str>) -> Result<Request<T>, Status> {
+        let mut r = Request::new(body);
+        let bad = |_| Status::invalid_argument("namespace or lease");
+        r.metadata_mut().insert("containerd-namespace", namespace.parse().map_err(bad)?);
+        if let Some(l) = lease {
+            r.metadata_mut().insert("containerd-lease", l.parse().map_err(bad)?);
+        }
+        Ok(r)
+    }
+
+    /// containerd does not pass on the caller's lease. Without one the new blob
+    /// could be collected before the caller refers to it, so hold it a while.
+    async fn lease(&self, namespace: &str, id: &str) -> Result<(), Status> {
+        let until = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default() + Duration::from_secs(900);
+        let labels = HashMap::from([("containerd.io/gc.expire".to_string(), rfc3339(until.as_secs()))]);
+        let r = self.request(leases::CreateRequest { id: id.into(), labels }, namespace, None)?;
+        LeasesClient::new(self.channel.clone()).create(r).await.map(drop)
+    }
+
+    async fn write(&self, r: DiffRequest, namespace: &str) -> Result<Descriptor, Status> {
+        let id = format!("layerfast-{}", self.refs.fetch_add(1, Ordering::Relaxed));
+        let result = self.upload(r, namespace, &id).await;
+        if result.is_err() {
+            let abort = self.request(AbortRequest { r#ref: id }, namespace, None)?;
+            let _ = ContentClient::new(self.channel.clone()).abort(abort).await;
+        }
+        result
+    }
+
+    async fn upload(&self, r: DiffRequest, namespace: &str, id: &str) -> Result<Descriptor, Status> {
+        let start = Instant::now();
+        let gz = match r.media_type.as_str() {
+            "" | "application/vnd.oci.image.layer.v1.tar+gzip" => true,
+            LAYER => false,
+            m => return Err(Status::unimplemented(format!("media type {m}"))),
+        };
+        let (upper, lower) = changed(&r.left, &r.right)?;
+        let latest = r.source_date_epoch.map(|t| t.seconds);
+
+        self.lease(namespace, id).await?;
+        let mut client = ContentClient::new(self.channel.clone());
+        let (tx, rx) = mpsc::channel::<WriteContentRequest>(8);
+        let message =
+            |action: WriteAction| WriteContentRequest { action: action.into(), r#ref: id.into(), ..Default::default() };
+        tx.try_send(message(WriteAction::Stat)).map_err(|e| Status::internal(e.to_string()))?;
+        let request = self.request(ReceiverStream::new(rx), namespace, Some(id))?;
+        let mut answers = client.write(request).await?.into_inner();
+        answers.message().await?;
+
+        let piece = message(WriteAction::Write);
+        let send = tx.clone();
+        let work = blocking(move || {
+            let plan = changes::plan(&upper, &lower, latest)?;
+            let laid_out = seconds(start);
+            let mut offset = 0;
+            let digest = pack(&plan, gz, |data| {
+                let n = data.len() as i64;
+                let m = WriteContentRequest { offset, data: data.into(), ..piece.clone() };
+                offset += n;
+                send.blocking_send(m).map_err(|_| Error::other("containerd stopped the upload"))
+            })?;
+            Ok::<_, Error>((digest, offset, plan.size, plan.entries.len(), laid_out))
+        });
+        // Each write is answered. The answers carry the digest so far.
+        let mut have = (0, String::new());
+        let (diff_id, size, raw, entries, laid_out) = {
+            let mut work = std::pin::pin!(work);
+            loop {
+                tokio::select! {
+                    done = &mut work => break done?,
+                    a = answers.message() => match a? {
+                        Some(a) => have = (a.offset, a.digest),
+                        None => return Err(Status::internal("containerd closed the upload")),
+                    },
+                }
+            }
+        };
+        while have.0 < size || have.1.is_empty() {
+            let a = answers.message().await?.ok_or_else(|| Status::internal("the upload ended early"))?;
+            have = (a.offset, a.digest);
+        }
+        let digest = have.1;
+        let mut labels = r.labels;
+        labels.insert(UNCOMPRESSED.into(), diff_id.clone());
+        let commit = WriteContentRequest {
+            offset: size,
+            total: size,
+            expected: digest.clone(),
+            labels: if gz { labels.clone() } else { HashMap::new() },
+            ..message(WriteAction::Commit)
+        };
+        tx.send(commit).await.map_err(|_| Status::internal("containerd stopped the upload"))?;
+        drop(tx);
+        match answers.message().await {
+            Ok(_) => {}
+            // Same layer as before. Make sure it carries the label.
+            Err(e) if e.code() == Code::AlreadyExists => {
+                if gz {
+                    let info = Info { digest: digest.clone(), labels, ..Default::default() };
+                    let update_mask = Some(prost_types::FieldMask { paths: vec![format!("labels.{UNCOMPRESSED}")] });
+                    client
+                        .update(self.request(UpdateRequest { info: Some(info), update_mask }, namespace, Some(id))?)
+                        .await?;
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        eprintln!(
+            "layerfast: packed {entries} entries, {raw} to {size} bytes in {:.3} s (listing {laid_out:.3} s) {diff_id}",
+            seconds(start)
+        );
+        let media = if gz { format!("{LAYER}+gzip") } else { LAYER.into() };
+        Ok(Descriptor { media_type: media, digest, size, annotations: HashMap::new() })
+    }
+
+    async fn read(&self, r: ApplyRequest) -> Result<Descriptor, Status> {
+        let start = Instant::now();
+        if !r.payloads.is_empty() {
+            return Err(Status::unimplemented("an encrypted layer"));
+        }
+        let d = r.diff.ok_or_else(|| Status::unimplemented("no layer given"))?;
+        let [m] = &r.mounts[..] else { return Err(Status::unimplemented("more than one mount")) };
+        let (root, parents, whiteouts) = match m.r#type.as_str() {
+            "bind" if m.options.iter().any(|o| o == "rw") => (PathBuf::from(&m.source), Vec::new(), Whiteouts::None),
+            "overlay" => {
+                let o = overlay(m)?;
+                let upper = o.upper.ok_or_else(|| unsupported("a read-only target"))?;
+                (upper, o.lower, Whiteouts::Overlay)
+            }
+            t => return Err(Status::unimplemented(format!("mount type {t}"))),
+        };
+        let (algorithm, hash) = d.digest.split_once(':').ok_or_else(|| Status::unimplemented("digest"))?;
+        if algorithm != "sha256" || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Status::unimplemented("digest"));
+        }
+        let path = self.config.content.join("blobs/sha256").join(hash);
+        let u = blocking(move || {
+            let blob = Mapped::open(&path)?;
+            if blob.len() as i64 != d.size {
+                return Err(unsupported("a blob of another size"));
+            }
+            unpack(&blob, format_of(&d.media_type, &blob)?, &root, &parents, whiteouts, r.sync_fs)
+        })
+        .await?;
+        eprintln!("layerfast: unpacked {} to {} bytes in {:.3} s {}", d.size, u.size, seconds(start), u.digest);
+        Ok(Descriptor { media_type: LAYER.into(), digest: u.digest, size: u.size as i64, annotations: HashMap::new() })
+    }
+}
+
+fn namespace<T>(r: &Request<T>) -> Result<String, Status> {
+    let n = r.metadata().get("containerd-namespace").and_then(|v| v.to_str().ok());
+    n.map(str::to_string).ok_or_else(|| Status::unimplemented("no namespace"))
+}
+
+#[tonic::async_trait]
+impl Diff for Service {
+    async fn apply(&self, r: Request<ApplyRequest>) -> Result<Response<ApplyResponse>, Status> {
+        match self.read(r.into_inner()).await {
+            Ok(d) => Ok(Response::new(ApplyResponse { applied: Some(d) })),
+            Err(e) => Err(decline("unpacking", e.message())),
+        }
+    }
+
+    async fn diff(&self, r: Request<DiffRequest>) -> Result<Response<DiffResponse>, Status> {
+        let ns = namespace(&r)?;
+        match self.write(r.into_inner(), &ns).await {
+            Ok(d) => Ok(Response::new(DiffResponse { diff: Some(d) })),
+            Err(e) => Err(decline("packing", e.message())),
+        }
+    }
+}
+
+/// `2026-12-25T10:00:00Z` for seconds since 1970.
+fn rfc3339(secs: u64) -> String {
+    let (days, rest) = ((secs / 86400) as i64, secs % 86400);
+    // Days to date, after Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest / 60 % 60, rest % 60)
+}
+
+pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    let target = config.containerd.clone();
+    let channel = Endpoint::from_static("http://containerd")
+        .initial_stream_window_size(1 << 24)
+        .initial_connection_window_size(1 << 24)
+        .connect_with_connector_lazy(tower::service_fn(move |_: Uri| {
+            let target = target.clone();
+            async move { tokio::net::UnixStream::connect(target).await.map(hyper_util::rt::TokioIo::new) }
+        }));
+    if let Some(dir) = config.socket.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let _ = std::fs::remove_file(&config.socket);
+    let listener = tokio::net::UnixListener::bind(&config.socket)?;
+    std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
+    eprintln!("layerfast: listening on {}", config.socket.display());
+    let socket = config.socket.clone();
+    // Names of uploads and leases outlive this process, so start from the clock.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
+    let service = Service { config, channel, refs: AtomicU64::new(now) };
+    Server::builder()
+        .add_service(DiffServer::new(service).max_decoding_message_size(16 << 20))
+        .serve_with_incoming_shutdown(UnixListenerStream::new(listener), async {
+            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+        })
+        .await?;
+    let _ = std::fs::remove_file(socket);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mount(kind: &str, source: &str, options: &[&str]) -> Mount {
+        let options = options.iter().map(|o| o.to_string()).collect();
+        Mount { r#type: kind.into(), source: source.into(), target: String::new(), options }
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(rfc3339(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(rfc3339(1_798_156_799), "2026-12-24T23:59:59Z");
+    }
+
+    #[test]
+    fn finds_the_changed_layer() {
+        let one = mount("bind", "/1", &["ro", "rbind"]);
+        let two = mount("overlay", "overlay", &["index=off", "redirect_dir=off", "lowerdir=/2:/1"]);
+        let run = mount("overlay", "overlay", &["workdir=/w", "upperdir=/3", "lowerdir=/2:/1"]);
+        let ok = |l: &[Mount], r: &Mount| changed(l, std::slice::from_ref(r)).unwrap();
+        assert_eq!(ok(&[], &one), ("/1".into(), vec![]));
+        assert_eq!(ok(&[one.clone()], &two), ("/2".into(), vec!["/1".into()]));
+        assert_eq!(ok(&[two.clone()], &run), ("/3".into(), vec!["/2".into(), "/1".into()]));
+        assert!(changed(&[one], &[run]).is_err());
+        assert!(changed(&[], &[two]).is_err());
+        assert!(overlay(&mount("overlay", "overlay", &["metacopy=on"])).is_err());
+    }
+}

@@ -1,0 +1,9 @@
+# Add to /etc/containerd/config.toml (version 3, containerd 2.x).
+version = 3
+
+[proxy_plugins.layerfast]
+  type = "diff"
+  address = "/run/layerfast/layerfast.sock"
+
+[plugins.'io.containerd.service.v1.diff-service']
+  default = ["layerfast", "walking"]

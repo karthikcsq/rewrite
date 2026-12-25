@@ -1,0 +1,32 @@
+[package]
+name = "layerfast"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+crc32fast = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+libc = "0.2"
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
+mimalloc = { version = "0.1", default-features = false }
+prost = "0.14"
+prost-types = "0.14"
+rayon = "1"
+sha2 = { version = "0.10", features = ["asm"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "sync", "signal"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+tower = { version = "0.5", features = ["util"] }
+zstd = { version = "0.13", default-features = false }
+
+[build-dependencies]
+protox = "0.9"
+tonic-prost-build = "0.14"
+
+[profile.release]
+lto = true
+codegen-units = 1

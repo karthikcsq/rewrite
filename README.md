@@ -6,6 +6,7 @@ Slow libraries, rewritten to be fast. Each folder is one project with its own RE
 |---|---|---|
 | [pypdfast](pypdfast/README.md) | [pypdf](https://github.com/py-pdf/pypdf)'s stream decoders | 5x to 72x on extracting images from PDFs, none on text |
 | [pygfast](pygfast/README.md) | [Pygments](https://github.com/pygments/pygments)'s lexing loop, regexes and HTML output | median 8.5x over 457 languages, 0.8x to 26x; no gain on a Sphinx build |
+| [layerfast](layerfast/README.md) | Layer export and unpacking in Docker and containerd | 8x to 12x on the export step of `docker build` (2x to 3x over its zstd setting), 2x to 3x on `docker pull`; no gain on `RUN` steps |
 
 ## Rules for a rewrite
 

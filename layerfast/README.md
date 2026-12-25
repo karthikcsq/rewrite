@@ -1,0 +1,84 @@
+# layerfast
+
+Rust service that packs and unpacks image layers for [containerd](https://github.com/containerd/containerd) and Docker. It takes over the "exporting layers" and "unpacking" steps of `docker build`, and the extraction in `docker pull`. Docker and containerd stay as they are.
+
+Status: working prototype, December 2026. Linux only. Tested in throwaway Docker daemons, not yet in daily use. Start with `src/service.rs`.
+
+## Speed
+
+Docker 29.7.1 with containerd image store, overlayfs on ext4, Ryzen AI Max+ 395 (16 cores). Medians in seconds. Each build adds one large layer: Python packages (772 MB, 31,000 entries) or a Next.js `node_modules` (598 MB, 72,000 entries). "zstd setting" is Docker without layerfast, with `--output type=image,name=...,compression=zstd`.
+
+| Export and unpack | Docker | zstd setting | layerfast |
+|---|---:|---:|---:|
+| Python layer | 16.6 | 4.6 | 1.4 |
+| `node_modules` layer | 15.2 | 4.9 | 2.0 |
+| Python layer, 4 cores | 15.7 | 3.5 | 2.6 |
+| `node_modules` layer, 4 cores | 14.2 | 4.4 | 2.9 |
+
+**If you want most of this without installing anything, use the zstd setting.** Its layers are also 4% smaller than gzip. layerfast keeps gzip and adds 0.1% to the size.
+
+Whole pulls from a registry on the same machine, five runs each. Times varied by up to 4x between runs, because the disk was still writing the image before:
+
+| `docker pull` | Docker | layerfast |
+|---|---:|---:|
+| python:3.12 | 3.5 | 1.1 |
+| node:22 | 5.1 | 2.3 |
+| Python packages image | 7.7 | 3.3 |
+| `node_modules` image | 10.8 | 5.9 |
+
+With 4 cores pulls were 1.6x to 2.1x faster. A 6 GB PyTorch layer unpacks in 3.5 s.
+
+What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
+
+It uses up to 1.5 GB of memory during a large layer on 16 cores and under 100 MB when idle.
+
+## Install
+
+1. `cargo build --release`, copy the binary to `/usr/local/bin`, and enable `install/layerfast.service`.
+2. Merge `install/containerd.toml` into `/etc/containerd/config.toml`.
+3. Copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`.
+4. Restart containerd and Docker. Running containers stop unless live restore is on.
+
+`journalctl -u layerfast` shows a line per layer. To undo, remove the three files' changes and restart.
+
+**If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once.
+
+Step 3 sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls do not need it.
+
+## Same results
+
+The tar inside a new layer is byte for byte what BuildKit writes, so layer diff IDs are the same. The gzip around it differs, so blob digests are not. Unpacked trees match containerd's in contents, owners, modes, times, extended attributes and hard links.
+
+Anything unusual is declined, the target directory is emptied, and containerd does the work: sparse files, `..` in paths, files replaced by directories, damaged archives, encrypted layers, unknown mount options.
+
+`tests/same.py` runs against `tests/reference`, a small Go program that calls the BuildKit and containerd packages Docker 29.7.1 uses:
+
+- 8,970 tars of random overlayfs layers were identical, and so were the 26,910 trees unpacked from them.
+- Of 18,000 odd, hostile or damaged tars, 3,712 unpacked identically and the rest were declined with nothing left behind.
+- 189 layers from public images and test builds unpacked identically. None was declined.
+- The parallel gzip decoder is compared with zlib on random streams, whole and damaged.
+
+An image built with it was pushed, pulled and run by an unmodified Docker.
+
+```sh
+cargo test --release
+cd tests/reference && go build -o ../../target/reference . && cd ../..
+sudo python3 tests/same.py target/release/layerfast target/reference /path/on/disk 300
+```
+
+## How it works
+
+Docker compresses each new layer with Go's gzip on one thread, then decompresses the result to unpack it again.
+
+- `src/changes.rs` lists what a layer changed from its overlayfs directory, and `src/pack.rs` lays out the tar first, so threads can read, hash and compress separate 1 MiB pieces.
+- `src/gzip.rs` writes one normal gzip stream whose pieces do not refer to each other, and an index in an empty second member that other tools skip. With the index the layer unpacks in parallel.
+- `src/inflate.rs` unpacks other people's gzip in parallel. Each thread searches for a block start, decodes with markers for the 32 KiB it cannot see, and the markers are filled in once the piece before is done. The method is from [pugz](https://github.com/Piezoid/pugz) and [rapidgzip](https://github.com/mxmlnkn/rapidgzip).
+- `src/unpack.rs` reads the tar on one thread and writes files on up to 16.
+
+One SHA-256 per layer has to run in order, and that sets the limit.
+
+## Related work
+
+[SOCI](https://github.com/awslabs/soci-snapshotter) and [Bounded-Memory Parallel Image Pulling](https://arxiv.org/pdf/2607.05596) speed up pulls. containerd 2.2 can unpack several layers at once. I found nothing for `docker build` export.
+
+The files in `proto/` are from containerd (Apache 2.0). The rules for changes, headers and unpacking follow containerd, BuildKit and Go's `archive/tar`.
