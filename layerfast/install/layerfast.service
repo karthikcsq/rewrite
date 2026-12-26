@@ -1,6 +1,8 @@
 [Unit]
 Description=Fast image layers for containerd and Docker
 Before=containerd.service
+# Never give up restarting: builds and pulls need this service.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/local/bin/layerfast serve

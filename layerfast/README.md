@@ -2,7 +2,7 @@
 
 Rust service that packs and unpacks image layers for [containerd](https://github.com/containerd/containerd) and Docker. It takes over the "exporting layers" and "unpacking" steps of `docker build`, and the extraction in `docker pull`. Docker and containerd stay as they are.
 
-Status: working prototype, December 2026. Linux only. Tested in throwaway Docker daemons, not yet in daily use. Start with `src/service.rs`.
+Status: working prototype, December 2026. Linux only. Tested in throwaway Docker daemons, and installed on one Ubuntu machine since December 26, 2026. Start with `src/service.rs`.
 
 ## Speed
 
@@ -41,11 +41,11 @@ It used up to 1 GB of memory while unpacking the PyTorch layer, and under 100 MB
 3. Copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`.
 4. Restart containerd and Docker. Running containers stop unless live restore is on.
 
-These settings ran in containers. The systemd units themselves are untested.
+To keep containers running, set `"live-restore": true` in `/etc/docker/daemon.json`, run `systemctl reload docker`, then stop Docker, restart containerd and start Docker. To turn it off again, set it to `false` and reload. Removing the line does not turn it off until Docker restarts. On the first install 23 containers kept running this way.
 
 `journalctl -u layerfast` shows a line per layer. To undo, remove the three files' changes and restart.
 
-**If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once.
+**If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once, which was checked by killing it.
 
 Step 3 sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls do not need it.
 
