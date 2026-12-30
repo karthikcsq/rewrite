@@ -1,9 +1,9 @@
 //! containerd's diff service, served on a local socket.
-use crate::changes::{self, unsupported};
+use crate::changes::{self, go_on, unsupported};
 use crate::pack::pack;
 use crate::unpack::{Format, Whiteouts, unpack};
 use content::content_client::ContentClient;
-use content::{AbortRequest, Info, UpdateRequest, WriteAction, WriteContentRequest};
+use content::{AbortRequest, Info, UpdateRequest, WriteAction, WriteContentRequest, WriteContentResponse};
 use diff::diff_server::{Diff, DiffServer};
 use diff::{ApplyRequest, ApplyResponse, DiffRequest, DiffResponse};
 use leases::leases_client::LeasesClient;
@@ -11,12 +11,13 @@ use std::collections::HashMap;
 use std::io::{Error, Result as IoResult};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
 use tonic::transport::{Channel, Endpoint, Server, Uri};
-use tonic::{Code, Request, Response, Status};
+use tonic::{Code, Request, Response, Status, Streaming};
 use types::{Descriptor, Mount};
 
 #[allow(clippy::all)]
@@ -199,6 +200,14 @@ fn decline(what: &str, why: impl std::fmt::Display) -> Status {
     Status::unimplemented(why.to_string())
 }
 
+/// Something for a request to hold, and a test for whether it still does. tonic
+/// drops the request when the caller gives up.
+fn caller() -> (Arc<()>, impl Fn() -> bool + Clone + Send + Sync + 'static) {
+    let held = Arc::new(());
+    let seen = Arc::downgrade(&held);
+    (held, move || seen.strong_count() == 0)
+}
+
 fn seconds(t: Instant) -> f64 {
     t.elapsed().as_secs_f64()
 }
@@ -223,17 +232,51 @@ impl Service {
         LeasesClient::new(self.channel.clone()).create(r).await.map(drop)
     }
 
-    async fn write(&self, r: DiffRequest, namespace: &str) -> Result<Descriptor, Status> {
-        let id = format!("layerfast-{}", self.refs.fetch_add(1, Ordering::Relaxed));
-        let result = self.upload(r, namespace, &id).await;
-        if result.is_err() {
-            let abort = self.request(AbortRequest { r#ref: id }, namespace, None)?;
-            let _ = ContentClient::new(self.channel.clone()).abort(abort).await;
-        }
-        result
+    /// The upload has a task of its own, so that it can still remove what it left
+    /// in containerd when the caller has gone.
+    async fn write(self: &Arc<Self>, r: DiffRequest, namespace: String) -> Result<Descriptor, Status> {
+        let (_held, gone) = caller();
+        let service = self.clone();
+        let task = tokio::spawn(async move {
+            let id = format!("layerfast-{}", service.refs.fetch_add(1, Ordering::Relaxed));
+            let mut answers = None;
+            let result = service.upload(r, &namespace, &id, gone.clone(), &mut answers).await;
+            // A finished blob keeps its lease even if the caller has gone. containerd may
+            // have told another caller that the blob exists, without adding it to that
+            // caller's lease.
+            if let Err(e) = &result {
+                if gone() {
+                    eprintln!("layerfast: packing stopped: {}", e.message());
+                }
+                // containerd lets go of the upload before it ends the answers. Removed any
+                // earlier, a part of it could stay for good.
+                if let Some(mut a) = answers {
+                    while let Ok(Some(_)) = a.message().await {}
+                }
+                service.discard(&namespace, &id).await?;
+            }
+            result
+        });
+        task.await.map_err(|e| Status::internal(e.to_string()))?
     }
 
-    async fn upload(&self, r: DiffRequest, namespace: &str, id: &str) -> Result<Descriptor, Status> {
+    /// Removes an upload that nobody will use, and its lease.
+    async fn discard(&self, namespace: &str, id: &str) -> Result<(), Status> {
+        let abort = self.request(AbortRequest { r#ref: id.into() }, namespace, None)?;
+        let _ = ContentClient::new(self.channel.clone()).abort(abort).await;
+        let delete = self.request(leases::DeleteRequest { id: id.into(), sync: false }, namespace, None)?;
+        let _ = LeasesClient::new(self.channel.clone()).delete(delete).await;
+        Ok(())
+    }
+
+    async fn upload(
+        &self,
+        r: DiffRequest,
+        namespace: &str,
+        id: &str,
+        gone: impl Fn() -> bool + Clone + Send + Sync + 'static,
+        answers: &mut Option<Streaming<WriteContentResponse>>,
+    ) -> Result<Descriptor, Status> {
         let start = Instant::now();
         let gz = match r.media_type.as_str() {
             "" | "application/vnd.oci.image.layer.v1.tar+gzip" => true,
@@ -250,16 +293,18 @@ impl Service {
             |action: WriteAction| WriteContentRequest { action: action.into(), r#ref: id.into(), ..Default::default() };
         tx.try_send(message(WriteAction::Stat)).map_err(|e| Status::internal(e.to_string()))?;
         let request = self.request(ReceiverStream::new(rx), namespace, Some(id))?;
-        let mut answers = client.write(request).await?.into_inner();
+        let answers = answers.insert(client.write(request).await?.into_inner());
         answers.message().await?;
 
         let piece = message(WriteAction::Write);
         let send = tx.clone();
+        let stop = gone.clone();
         let work = blocking(move || {
-            let plan = changes::plan(&upper, &lower, latest)?;
+            let plan = changes::plan(&upper, &lower, latest, &stop)?;
             let laid_out = seconds(start);
             let mut offset = 0;
             let digest = pack(&plan, gz, |data| {
+                go_on(&stop)?;
                 let n = data.len() as i64;
                 let m = WriteContentRequest { offset, data: data.into(), ..piece.clone() };
                 offset += n;
@@ -285,6 +330,7 @@ impl Service {
             let a = answers.message().await?.ok_or_else(|| Status::internal("the upload ended early"))?;
             have = (a.offset, a.digest);
         }
+        go_on(&gone)?;
         let digest = have.1;
         let mut labels = r.labels;
         labels.insert(UNCOMPRESSED.into(), diff_id.clone());
@@ -340,12 +386,13 @@ impl Service {
             return Err(Status::unimplemented("digest"));
         }
         let path = self.config.content.join("blobs/sha256").join(hash);
+        let (_held, gone) = caller();
         let u = blocking(move || {
             let blob = Mapped::open(&path)?;
             if blob.len() as i64 != d.size {
                 return Err(unsupported("a blob of another size"));
             }
-            unpack(&blob, format_of(&d.media_type, &blob)?, &root, &parents, whiteouts, r.sync_fs)
+            unpack(&blob, format_of(&d.media_type, &blob)?, &root, &parents, whiteouts, r.sync_fs, &gone)
         })
         .await?;
         eprintln!("layerfast: unpacked {} to {} bytes in {:.3} s {}", d.size, u.size, seconds(start), u.digest);
@@ -359,7 +406,7 @@ fn namespace<T>(r: &Request<T>) -> Result<String, Status> {
 }
 
 #[tonic::async_trait]
-impl Diff for Service {
+impl Diff for Arc<Service> {
     async fn apply(&self, r: Request<ApplyRequest>) -> Result<Response<ApplyResponse>, Status> {
         let _busy = Busy::new();
         match self.read(r.into_inner()).await {
@@ -371,7 +418,7 @@ impl Diff for Service {
     async fn diff(&self, r: Request<DiffRequest>) -> Result<Response<DiffResponse>, Status> {
         let _busy = Busy::new();
         let ns = namespace(&r)?;
-        match self.write(r.into_inner(), &ns).await {
+        match self.write(r.into_inner(), ns).await {
             Ok(d) => Ok(Response::new(DiffResponse { diff: Some(d) })),
             Err(e) => Err(decline("packing", e.message())),
         }
@@ -415,7 +462,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
     let service = Service { config, channel, refs: AtomicU64::new(now) };
     Server::builder()
-        .add_service(DiffServer::new(service).max_decoding_message_size(16 << 20))
+        .add_service(DiffServer::new(Arc::new(service)).max_decoding_message_size(16 << 20))
         .serve_with_incoming_shutdown(UnixListenerStream::new(listener), async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
             tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
@@ -439,6 +486,15 @@ mod tests {
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
         assert_eq!(rfc3339(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(rfc3339(1_798_156_799), "2026-12-24T23:59:59Z");
+    }
+
+    #[test]
+    fn stops_when_the_caller_has_gone() {
+        let (held, gone) = caller();
+        let list = || changes::plan(Path::new("src"), &[], None, &gone);
+        assert!(list().is_ok());
+        drop(held);
+        assert!(list().is_err());
     }
 
     #[test]

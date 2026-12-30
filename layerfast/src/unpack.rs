@@ -2,7 +2,7 @@
 //!
 //! One thread reads the tar and makes directories and links. Others write the
 //! files. The result is what containerd's `archive.Apply` leaves.
-use crate::changes::unsupported;
+use crate::changes::{Stop, go_on, unsupported};
 use crate::entry::{Entry, Input, Slice, next};
 use crate::gzip::{self, Inflater};
 use crate::pack::{CHUNK, hex};
@@ -614,6 +614,7 @@ pub fn unpack(
     parents: &[PathBuf],
     whiteouts: Whiteouts,
     sync: bool,
+    stop: Stop,
 ) -> Result<Unpacked> {
     if std::fs::read_dir(root)?.next().is_some() {
         return Err(unsupported("the target is not empty"));
@@ -634,6 +635,7 @@ pub fn unpack(
         // Every piece goes both to the hasher and to the reader.
         s.spawn(move || {
             for p in raw_rx {
+                let p = go_on(stop).and(p);
                 if let Ok(p) = &p {
                     let _ = hash_tx.send(p.clone());
                 }
@@ -673,7 +675,8 @@ pub fn unpack(
         }
         Ok(u)
     });
-    if result.is_err() {
+    // Once the caller has gone, the directory may be in use again.
+    if result.is_err() && !stop() {
         wipe(root)?;
     }
     result
