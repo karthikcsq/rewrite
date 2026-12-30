@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             runtime.build()?.block_on(service::serve(config))
         }
         Some("diff") if !paths.is_empty() => {
-            let plan = changes::plan(&paths[0], &paths[1..], None)?;
+            let plan = changes::plan(&paths[0], &paths[1..], None, &|| false)?;
             let mut out = std::io::stdout().lock();
             let digest = pack::pack(&plan, flag("--gzip"), |b| out.write_all(&b))?;
             eprintln!("{digest}");
@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             let whiteouts = if flag("--bottom") { Whiteouts::None } else { Whiteouts::Overlay };
             let root: &Path = &paths[0];
-            let u = unpack::unpack(&blob, format, root, &paths[1..], whiteouts, false)?;
+            let u = unpack::unpack(&blob, format, root, &paths[1..], whiteouts, false, &|| false)?;
             eprintln!("{} {}", u.digest, u.size);
             Ok(())
         }

@@ -47,6 +47,8 @@ It used up to 1 GB of memory while unpacking the PyTorch layer. Idle after work 
 
 To keep containers running, set `"live-restore": true` in `/etc/docker/daemon.json`, run `systemctl reload docker`, then stop Docker, restart containerd and start Docker. To turn it off again, set it to `false` and reload. Removing the line does not turn it off until Docker restarts. On the first install 23 containers kept running this way.
 
+When a build or pull is cancelled, layerfast stops at once and removes its unfinished upload from containerd.
+
 `journalctl -u layerfast` shows a line per layer. To undo, remove the three files' changes and restart.
 
 **If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once, which was checked by killing it.
