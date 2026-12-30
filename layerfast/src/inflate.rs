@@ -11,16 +11,12 @@
 use crate::ordered;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 const WINDOW: usize = 32768;
 const MARK: u16 = 0x8000;
 /// Compressed bytes per piece.
 pub const PIECE: usize = 256 << 10;
-/// A piece that grows past this stops early and is finished in order.
-const LARGE: usize = 16 << 20;
-/// No block of a sane encoder grows past this.
-const HUGE: usize = 256 << 20;
 
 fn bad(why: &str) -> Error {
     Error::new(ErrorKind::InvalidData, format!("gzip: {why}"))
@@ -260,11 +256,65 @@ struct Trailer {
     size: u32,
 }
 
-struct Piece {
+/// What a decoder writes: bytes, or also markers when it does not know the window.
+trait Symbol: Copy + From<u8> {
+    /// A piece ends when its output reaches this. The queues count pieces, so
+    /// this bounds memory.
+    const MOST: usize;
+    /// Whether it can end inside a block. The codes of a guess are lost by the
+    /// time it is used, so that has to end before the block.
+    const INSIDE: bool;
+    /// Replaces the markers.
+    fn bytes(from: &[Self], window: &[u8]) -> Result<Vec<u8>>;
+}
+
+impl Symbol for u8 {
+    const MOST: usize = 1 << 20;
+    const INSIDE: bool = true;
+    fn bytes(from: &[u8], _: &[u8]) -> Result<Vec<u8>> {
+        Ok(from.to_vec())
+    }
+}
+
+impl Symbol for u16 {
+    // What is left is decoded in order, which was as fast for logs of 9:1.
+    const MOST: usize = 2 << 20;
+    const INSIDE: bool = false;
+    fn bytes(from: &[u16], window: &[u8]) -> Result<Vec<u8>> {
+        // Bytes from before the start of the stream do not exist.
+        let missing = WINDOW - window.len();
+        let mut wrong = false;
+        let mut raw = Vec::with_capacity(from.len());
+        for c in from.chunks(64) {
+            // Most stretches hold no markers, and then only need narrowing.
+            if c.iter().fold(0, |a, b| a | b) < MARK {
+                raw.extend(c.iter().map(|c| *c as u8));
+                continue;
+            }
+            raw.extend(c.iter().map(|c| {
+                if *c < MARK {
+                    return *c as u8;
+                }
+                let known = window.get(usize::from(*c & !MARK).wrapping_sub(missing));
+                wrong |= known.is_none();
+                known.copied().unwrap_or(0)
+            }));
+        }
+        if wrong { Err(bad("a reference to before the start")) } else { Ok(raw) }
+    }
+}
+
+struct Piece<S> {
     start: u64,
     end: u64,
-    /// `WINDOW` markers, then the output.
-    out: Vec<u16>,
+    /// What came before, or a marker for each byte of it, then the output.
+    out: Vec<S>,
+    /// Where the output starts.
+    from: usize,
+    /// Where the unfinished member starts, if that is in this piece.
+    member: usize,
+    /// If the piece ends inside a block, whether that is the last of its member.
+    inside: Option<bool>,
     trailers: Vec<Trailer>,
     /// Nothing follows.
     last: bool,
@@ -287,70 +337,130 @@ fn header(d: &[u8]) -> Result<usize> {
         }
     }
     if d[3] & 2 != 0 {
+        let sum = crc32fast::hash(d.get(..at).ok_or_else(short)?) as u16;
+        if *d.get(at..at + 2).ok_or_else(short)? != sum.to_le_bytes() {
+            return Err(bad("a damaged header"));
+        }
         at += 2;
     }
     if at > d.len() { Err(short()) } else { Ok(at) }
 }
 
-/// Decodes blocks from `start` until one that a search from `stop` would find.
-fn decode(data: &[u8], start: u64, stop: u64, t: &mut Tables) -> Result<Piece> {
-    let mut out: Vec<u16> = Vec::with_capacity(WINDOW + PIECE * 5);
+/// Stands in for a window that is not known yet.
+fn markers() -> Vec<u16> {
+    let mut out = Vec::with_capacity(WINDOW + PIECE * 5);
     out.extend((0..WINDOW as u16).map(|i| MARK | i));
+    out
+}
+
+/// Whether a stored block can have its length at `at`, with only zeros in the
+/// three bits before, and is followed by something that looks like a block.
+fn stored(data: &[u8], at: usize, t: &mut Tables) -> bool {
+    let len = |at: usize| {
+        let h = data.get(at..at + 4)?;
+        let n = u16::from_le_bytes([h[0], h[1]]);
+        (n == !u16::from_le_bytes([h[2], h[3]])).then_some(usize::from(n))
+    };
+    let Some(n) = len(at).filter(|_| data[at - 1] >> 5 == 0) else { return false };
+    let next = at + 4 + n;
+    match data.get(next).map(|b| b & 7) {
+        Some(0 | 1) => len(next + 1).is_some(),
+        Some(4 | 5) => t.dynamic(&mut Bits::new(data, next as u64 * 8 + 3)).is_some(),
+        _ => false,
+    }
+}
+
+/// Decodes blocks from `start` until one that a search from `stop` would find.
+/// `out` holds what came before. `inside` is that of the piece before, whose
+/// codes are still in `t`.
+fn decode<S: Symbol>(
+    data: &[u8],
+    start: u64,
+    stop: u64,
+    mut inside: Option<bool>,
+    t: &mut Tables,
+    mut out: Vec<S>,
+) -> Result<Piece<S>> {
+    let from = out.len();
+    let most = from + S::MOST;
+    let mut member = 0;
     let mut trailers = Vec::new();
     let mut b = Bits::new(data, start);
     loop {
         b.fill();
         b.check()?;
         let at = b.bit();
-        if at >= stop && b.buf & 7 == 4 || at > start && out.len() > LARGE {
-            return Ok(Piece { start, end: at, out, trailers, last: false });
-        }
-        let last = b.take(1) == 1;
-        match b.take(2) {
-            0 => {
-                b.drop(b.have % 8);
-                let at = (b.bit() / 8) as usize;
-                let h = data.get(at..at + 4).ok_or_else(|| bad("cut short"))?;
-                let (n, inverse) = (u16::from_le_bytes([h[0], h[1]]), u16::from_le_bytes([h[2], h[3]]));
-                if n != !inverse {
-                    return Err(bad("a damaged stored block"));
+        let size = out.len();
+        let (last, coded) = if let Some(last) = inside.take() {
+            (last, true)
+        } else {
+            // A stored block can start on any of several bits. A search finds the last.
+            let len_at = (at + 3).div_ceil(8);
+            let end = match b.buf & 7 {
+                4 if at >= stop => Some(at),
+                0 if len_at * 8 - 3 >= stop && stored(data, len_at as usize, t) => Some(len_at * 8 - 3),
+                _ if size >= most => Some(at),
+                _ => None,
+            };
+            if let Some(end) = end {
+                return Ok(Piece { start, end, out, from, member, inside, trailers, last: false });
+            }
+            let last = b.take(1) == 1;
+            let kind = b.take(2);
+            match kind {
+                0 => {
+                    b.drop(b.have % 8);
+                    let at = (b.bit() / 8) as usize;
+                    let h = data.get(at..at + 4).ok_or_else(|| bad("cut short"))?;
+                    let (n, inverse) = (u16::from_le_bytes([h[0], h[1]]), u16::from_le_bytes([h[2], h[3]]));
+                    if n != !inverse {
+                        return Err(bad("a damaged stored block"));
+                    }
+                    let raw = data.get(at + 4..at + 4 + usize::from(n)).ok_or_else(|| bad("cut short"))?;
+                    out.extend(raw.iter().map(|c| S::from(*c)));
+                    b = Bits::new(data, (at + 4 + raw.len()) as u64 * 8);
                 }
-                let raw = data.get(at + 4..at + 4 + usize::from(n)).ok_or_else(|| bad("cut short"))?;
-                out.extend(raw.iter().map(|c| u16::from(*c)));
-                b = Bits::new(data, (at + 4 + raw.len()) as u64 * 8);
+                1 => t.fixed(),
+                2 => t.dynamic(&mut b).ok_or_else(|| bad("damaged codes"))?,
+                _ => return Err(bad("a damaged block")),
             }
-            1 => {
-                t.fixed();
-                block(&mut b, t, &mut out)?;
+            (last, kind != 0)
+        };
+        if coded && !block(&mut b, t, &mut out, member, most)? {
+            let (end, inside) = if S::INSIDE { (b.bit(), Some(last)) } else { (at, None) };
+            if !S::INSIDE {
+                if size == from {
+                    return Err(bad("a large block"));
+                }
+                out.truncate(size);
             }
-            2 => {
-                t.dynamic(&mut b).ok_or_else(|| bad("damaged codes"))?;
-                block(&mut b, t, &mut out)?;
-            }
-            _ => return Err(bad("a damaged block")),
+            return Ok(Piece { start, end, out, from, member, inside, trailers, last: false });
         }
         if last {
             let at = b.bit().div_ceil(8) as usize;
             let h = data.get(at..at + 8).ok_or_else(|| bad("cut short"))?;
             trailers.push(Trailer {
-                at: out.len() - WINDOW,
+                at: out.len() - from,
                 crc: u32::from_le_bytes(h[..4].try_into().unwrap()),
                 size: u32::from_le_bytes(h[4..].try_into().unwrap()),
             });
+            member = out.len();
             let rest = &data[at + 8..];
             if rest.is_empty() {
-                return Ok(Piece { start, end: data.len() as u64 * 8, out, trailers, last: true });
+                let end = data.len() as u64 * 8;
+                return Ok(Piece { start, end, out, from, member, inside, trailers, last: true });
             }
             b = Bits::new(data, (at + 8 + header(rest)?) as u64 * 8);
         }
     }
 }
 
-fn block(b: &mut Bits, t: &Tables, out: &mut Vec<u16>) -> Result<()> {
-    let limit = out.len() + HUGE;
-    loop {
-        if out.len() > limit || b.at > b.data.len() + 8 {
-            return Err(bad("a damaged block"));
+/// Decodes a block up to its end, or until `out` reaches `most`, which gives
+/// `false`. Nothing may refer to before `member`.
+fn block<S: Symbol>(b: &mut Bits, t: &Tables, out: &mut Vec<S>, member: usize, most: usize) -> Result<bool> {
+    while out.len() < most {
+        if b.at > b.data.len() + 8 {
+            return Err(bad("cut short"));
         }
         b.fill();
         let mut e = t.lit.get(b.buf);
@@ -360,7 +470,7 @@ fn block(b: &mut Bits, t: &Tables, out: &mut Vec<u16>) -> Result<()> {
                 break;
             }
             b.drop(e & 0xff);
-            out.push((e >> 16 & 0xff) as u16);
+            out.push(S::from((e >> 16) as u8));
             e = t.lit.get(b.buf);
         }
         if e & 0xff == 0 {
@@ -371,7 +481,7 @@ fn block(b: &mut Bits, t: &Tables, out: &mut Vec<u16>) -> Result<()> {
         }
         b.drop(e & 0xff);
         if e & KIND == END {
-            return b.check();
+            return b.check().map(|()| true);
         }
         b.fill();
         let len = ((e >> 16 & 0x3fff) + b.take(e >> 8 & 0xff)) as usize;
@@ -382,60 +492,85 @@ fn block(b: &mut Bits, t: &Tables, out: &mut Vec<u16>) -> Result<()> {
         b.drop(e & 0xff);
         b.fill();
         let dist = ((e >> 16 & 0x7fff) + b.take(e >> 8 & 0xff)) as usize + 1;
+        if dist > out.len() - member {
+            return Err(bad("a reference to before the start"));
+        }
+        // A copy may read what it wrote: each round doubles what can be copied.
         let from = out.len() - dist;
-        if dist >= len {
-            out.extend_from_within(from..from + len);
-        } else {
-            for i in from..from + len {
-                out.push(out[i]);
-            }
+        let mut left = len;
+        while left > 0 {
+            let n = left.min(out.len() - from);
+            out.extend_from_within(from..from + n);
+            left -= n;
         }
     }
+    Ok(false)
 }
 
-/// The first bit in `from..to` that looks like a dynamic block.
+/// Four code lengths of three bits each, as the share of all codes they use, in 128ths.
+const SHARES: [u16; 4096] = {
+    let mut t = [0; 4096];
+    let mut i = 0;
+    while i < 4096 * 4 {
+        let l = (i / 4) >> (i % 4 * 3) & 7;
+        if l > 0 {
+            t[i / 4] += 128 >> l;
+        }
+        i += 1;
+    }
+    t
+};
+
+/// The first bit in `from..to` that looks like a dynamic or stored block, of
+/// which the last bit it can start on. `from` is the start of a byte.
 fn find(data: &[u8], from: u64, to: u64, t: &mut Tables) -> Option<u64> {
-    let mut bit = from;
-    while bit < to {
-        let at = (bit / 8) as usize;
-        let w = u64::from_le_bytes(data.get(at..at + 8)?.try_into().unwrap());
-        // Test each start in this byte for: not last, dynamic, code counts in range.
-        for shift in (bit % 8) as u32..8 {
-            let v = w >> shift;
-            if v & 7 == 4 && v >> 3 & 31 < 30 && v >> 8 & 31 < 30 {
-                let start = at as u64 * 8 + u64::from(shift);
-                if start < to && t.dynamic(&mut Bits::new(data, start + 3)).is_some() {
-                    return Some(start);
-                }
+    let word = |at: usize| Some(u64::from_le_bytes(data.get(at..at + 8)?.try_into().unwrap()));
+    // Each round tests the starts in six bytes.
+    for at in ((from / 8) as usize..to.div_ceil(8) as usize).step_by(6) {
+        let w = word(at)?;
+        // Bytes that are zero here are the inverse of the byte two further on.
+        // Two in a row may be the length of a stored block.
+        let same = !(word(at + 1)? ^ word(at + 3)?);
+        let zero = same.wrapping_sub(0x0101_0101_0101_0101) & !same & 0x8080_8080_8080_8080;
+        let mut end = to;
+        let mut found = None;
+        if zero & zero >> 8 != 0
+            && let Some(k) = (0..6).find(|k| stored(data, at + k + 1, t))
+        {
+            let start = (at + k) as u64 * 8 + 5;
+            if start < to {
+                (end, found) = (start, Some(start));
             }
         }
-        bit = at as u64 * 8 + 8;
+        // Bit i is set if a block at bit i is dynamic, not the last, and has code counts in range.
+        let ones = |n: u32| w >> n & w >> (n + 1) & w >> (n + 2) & w >> (n + 3);
+        let mut maybe = w >> 2 & !(w >> 1) & !w & !ones(4) & !ones(9) & ((1 << 48) - 1);
+        while maybe != 0 {
+            let i = maybe.trailing_zeros();
+            maybe &= maybe - 1;
+            let start = at as u64 * 8 + u64::from(i);
+            if start >= end {
+                break;
+            }
+            // The first code must be complete, which rules out most.
+            let Some(lens) = word(((start + 17) / 8) as usize) else { break };
+            let count = (w >> (i + 13) & 15) + 4;
+            let lens = lens >> ((start + 17) % 8) & ((1 << (count * 3)) - 1);
+            let share: u16 = (0..5).map(|k| SHARES[(lens >> (k * 12)) as usize & 4095]).sum();
+            if share == 128 && t.dynamic(&mut Bits::new(data, start + 3)).is_some() {
+                return Some(start);
+            }
+        }
+        if found.is_some() {
+            return found;
+        }
     }
     None
 }
 
 /// Replaces the markers and splits checksums at the ends of members.
-fn resolve(p: Piece, window: &[u8]) -> Resolved {
-    // Bytes from before the start of the stream do not exist.
-    let missing = WINDOW - window.len();
-    let mut wrong = false;
-    let raw: Vec<u8> = p.out[WINDOW..]
-        .iter()
-        .map(|c| {
-            if *c < MARK {
-                return *c as u8;
-            }
-            let i = usize::from(*c & !MARK);
-            if i < missing {
-                wrong = true;
-                return 0;
-            }
-            window[i - missing]
-        })
-        .collect();
-    if wrong {
-        return Err(bad("a reference to before the start"));
-    }
+fn resolve<S: Symbol>(p: Piece<S>, window: &[u8]) -> Resolved {
+    let raw = S::bytes(&p.out[p.from..], window)?;
     let mut parts = Vec::new();
     let mut at = 0;
     for end in p.trailers.iter().map(|t| t.at).chain([raw.len()]) {
@@ -447,22 +582,26 @@ fn resolve(p: Piece, window: &[u8]) -> Resolved {
     Ok((raw, parts, p.trailers))
 }
 
-/// The last 32 KiB of output after `p`.
-fn window_after(p: &Piece, before: &[u8]) -> Vec<u8> {
-    let missing = WINDOW - before.len();
-    let raw = p.out.len() - WINDOW;
-    let from = p.out.len() - WINDOW.min(raw + before.len());
-    let known = |c: &u16| {
-        if *c < MARK {
-            *c as u8
-        } else {
-            before.get(usize::from(*c & !MARK).wrapping_sub(missing)).copied().unwrap_or(0)
-        }
-    };
-    p.out[from..].iter().map(known).collect()
+/// What the data after `p` can refer to.
+fn window_after<S: Symbol>(p: &Piece<S>, before: &[u8]) -> Result<Vec<u8>> {
+    let from = p.out.len().saturating_sub(WINDOW).max(p.from - before.len()).max(p.member);
+    S::bytes(&p.out[from..], before)
 }
 
 type Resolved = Result<(Vec<u8>, Vec<crc32fast::Hasher>, Vec<Trailer>)>;
+
+/// Queues `p` for `output` and moves the window past it.
+fn pass<S: Symbol + Send + 'static>(
+    p: Piece<S>,
+    window: &mut Arc<Vec<u8>>,
+    tx: &SyncSender<Receiver<Resolved>>,
+) -> Result<()> {
+    let next = Arc::new(window_after(&p, window)?);
+    let before = std::mem::replace(window, next);
+    let (one, resolved) = sync_channel(1);
+    rayon::spawn(move || drop(one.send(resolve(p, &before))));
+    tx.send(resolved).map_err(|_| Error::other("unpacking stopped"))
+}
 
 /// Sends resolved pieces on and checks the checksum of each member.
 fn output(rx: Receiver<Receiver<Resolved>>, mut send: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
@@ -503,6 +642,7 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
         let sender = s.spawn(move || output(rx, send));
         let mut at = first;
         let mut done = false;
+        let mut inside = None;
         let mut window: Arc<Vec<u8>> = Arc::default();
         let mut tables = Tables::new();
         let mut index = 0;
@@ -512,23 +652,21 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
             |t, i| {
                 let start = if i == 0 { Some(first) } else { find(data, edge(i), edge(i + 1), t) };
                 // A wrong guess usually fails to decode, which is no error yet.
-                Ok(start.and_then(|s| decode(data, s, edge(i + 1), t).ok()))
+                Ok(start.and_then(|s| decode(data, s, edge(i + 1), None, t, markers()).ok()))
             },
             |guess| {
                 index += 1;
                 let mut guess = guess.filter(|p| p.start == at);
                 // One block can cover several pieces, which then have no work left.
-                while !done && at < edge(index) {
-                    let p = match guess.take() {
-                        Some(p) => p,
-                        None => decode(data, at, edge(index), &mut tables)?,
-                    };
-                    (at, done) = (p.end, p.last);
-                    let next = Arc::new(window_after(&p, &window));
-                    let before = std::mem::replace(&mut window, next);
-                    let (one, resolved) = sync_channel(1);
-                    rayon::spawn(move || drop(one.send(resolve(p, &before))));
-                    tx.send(resolved).map_err(|_| Error::other("unpacking stopped"))?;
+                while !done && (at < edge(index) || inside.is_some()) {
+                    if let Some(p) = guess.take() {
+                        (at, done) = (p.end, p.last);
+                        pass(p, &mut window, &tx)?;
+                    } else {
+                        let p = decode(data, at, edge(index), inside, &mut tables, window.to_vec())?;
+                        (at, done, inside) = (p.end, p.last, p.inside);
+                        pass(p, &mut window, &tx)?;
+                    }
                 }
                 Ok(())
             },
@@ -544,7 +682,7 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
 mod tests {
     use super::*;
     use flate2::write::GzEncoder;
-    use flate2::{Compression, GzBuilder};
+    use flate2::{Compress, Compression, FlushCompress, GzBuilder};
     use std::io::{Read, Write};
 
     struct Rng(u64);
@@ -567,7 +705,7 @@ mod tests {
         let mut v = Vec::new();
         while v.len() < size {
             match r.below(12) {
-                0 => (0..r.below(90_000)).for_each(|_| v.push(r.next() as u8)),
+                0 => (0..r.below(400_000)).for_each(|_| v.push(r.next() as u8)),
                 1 => v.extend(std::iter::repeat_n(r.next() as u8, r.below(200_000))),
                 2 if v.len() > 40_000 => {
                     let from = v.len() - 1 - r.below(33_000);
@@ -613,24 +751,141 @@ mod tests {
                 z.extend(e.finish().unwrap());
                 raw.extend(part);
             }
-            let piece = [3000, 20_000, 100_000, PIECE][r.below(4)];
+            let piece = [z.len().div_ceil(5000).max(20), 3000, 20_000, 100_000, PIECE][r.below(5)];
             assert!(ours(&z, piece).unwrap() == raw, "round {round}");
 
             // Damage has to be noticed whenever zlib notices it.
-            let mut hurt = z.clone();
-            match r.below(3) {
-                0 => hurt.truncate(r.below(z.len())),
-                1 => hurt.push(0),
-                _ => {
-                    let at = r.below(z.len());
-                    hurt[at] ^= 1 << r.below(8);
+            for _ in 0..4 {
+                let mut hurt = z.clone();
+                match r.below(4) {
+                    0 => hurt.truncate(r.below(z.len())),
+                    1 => hurt.push(0),
+                    2 => {
+                        let at = r.below(z.len());
+                        hurt.drain(at..z.len().min(at + 9));
+                    }
+                    _ => {
+                        let at = r.below(z.len());
+                        hurt[at] ^= 1 << r.below(8);
+                    }
                 }
+                assert!(ours(&hurt, piece).ok() == zlib(&hurt), "damaged round {round}");
             }
-            if let Ok(out) = ours(&hurt, piece) {
-                let mut want = Vec::new();
-                flate2::read::MultiGzDecoder::new(&hurt[..]).read_to_end(&mut want).unwrap();
-                assert!(out == want, "damaged round {round}");
+        }
+    }
+
+    fn zlib(z: &[u8]) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        flate2::read::MultiGzDecoder::new(z).read_to_end(&mut out).ok().map(|_| out)
+    }
+
+    /// A member around `blocks`, which gets a last, empty block.
+    fn member(blocks: &[u8], raw: &[u8]) -> Vec<u8> {
+        let sum = crc32fast::hash(raw).to_le_bytes();
+        let size = (raw.len() as u32).to_le_bytes();
+        [&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255], blocks, &[3, 0], &sum, &size].concat()
+    }
+
+    fn deflate(raw: &[u8], before: &[u8]) -> Vec<u8> {
+        let mut c = Compress::new(Compression::new(6), false);
+        c.set_dictionary(before).unwrap();
+        let mut z = Vec::with_capacity(raw.len() + 1000);
+        c.compress_vec(raw, &mut z, FlushCompress::Sync).unwrap();
+        z
+    }
+
+    /// Stored blocks have to be found, or their data is decoded on one thread.
+    #[test]
+    fn finds_stored_blocks() {
+        let mut r = Rng(5);
+        let raw: Vec<u8> = (0..4_000_000).map(|_| r.next() as u8).collect();
+        let mut blocks = Vec::new();
+        for c in raw.chunks(50_000) {
+            let n = c.len() as u16;
+            // Bits 3 to 7 mean nothing. A start counts as found only if 5 to 7 are zero.
+            blocks.extend([r.below(4) as u8 * 8]);
+            blocks.extend([n.to_le_bytes(), (!n).to_le_bytes()].concat());
+            blocks.extend(c);
+        }
+        let z = member(&blocks, &raw);
+        assert!(ours(&z, PIECE).unwrap() == raw);
+        let mut t = Tables::new();
+        for i in 1..z.len() / PIECE {
+            let edge = |i: usize| (i * PIECE) as u64 * 8;
+            let found = find(&z, edge(i), edge(i + 1), &mut t).unwrap();
+            let before = find(&z, edge(i - 1), edge(i), &mut t).unwrap();
+            assert_eq!(decode(&z, before, edge(i), None, &mut t, markers()).unwrap().end, found);
+        }
+    }
+
+    /// Pieces stay small however much they grow, so that a few of them fit in memory.
+    #[test]
+    fn high_ratio() {
+        let line = b"the same line again and again\n".repeat(600_000);
+        for raw in [vec![0; 60_000_000], [&line[..], &vec![7; 9_000_000], &line].concat()] {
+            let mut e = GzEncoder::new(Vec::new(), Compression::new(6));
+            e.write_all(&raw).unwrap();
+            let z = e.finish().unwrap();
+            for piece in [100, 5000, PIECE] {
+                let mut out = Vec::new();
+                gunzip(&z, piece, |p| {
+                    assert!(p.len() < u16::MOST + 65536);
+                    out.extend(p);
+                    Ok(())
+                })
+                .unwrap();
+                assert!(out == raw);
             }
+        }
+    }
+
+    /// A member cannot refer to what is before it, although that is known here.
+    #[test]
+    fn refuses_to_look_before_a_member() {
+        let text = b"some words that come again".repeat(9);
+        let alone = member(&deflate(&text, b""), &text);
+        let refers = member(&deflate(&text, &text), &text);
+        assert!(ours(&[&alone[..], &alone].concat(), PIECE).unwrap() == [&text[..], &text].concat());
+        for z in [refers.clone(), [alone, refers].concat()] {
+            for piece in [30, PIECE] {
+                assert!(zlib(&z).is_none() && ours(&z, piece).is_err());
+            }
+        }
+    }
+
+    /// Slow and failing receivers must not leave a thread waiting for ever.
+    #[test]
+    fn slow_and_stopped_receivers() {
+        let raw = sample(&mut Rng(3), 12_000_000);
+        let zeros = vec![0; 80_000_000];
+        for raw in [raw, zeros] {
+            let mut e = GzEncoder::new(Vec::new(), Compression::new(6));
+            e.write_all(&raw).unwrap();
+            let z = e.finish().unwrap();
+            for stop in [0, 1, 5, usize::MAX] {
+                let mut count = 0;
+                let r = gunzip(&z, 10_000, |_| {
+                    if count == stop {
+                        return Err(Error::other("stopped"));
+                    }
+                    if count == 0 {
+                        // Long enough for every queue to fill.
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                    }
+                    count += 1;
+                    Ok(())
+                });
+                assert_eq!(
+                    r.map_err(|e| e.to_string()),
+                    if stop == usize::MAX { Ok(()) } else { Err("stopped".into()) }
+                );
+            }
+            // An error in the data while the receiver is slow.
+            let slow = |_| {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                Ok(())
+            };
+            assert!(gunzip(&z[..z.len() / 2], 10_000, slow).is_err());
         }
     }
 }
