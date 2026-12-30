@@ -1,5 +1,6 @@
 //! The few Linux calls this needs that `std` does not offer.
 use std::ffi::{CString, OsStr};
+use std::fs::File;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -160,4 +161,45 @@ pub fn read_dir_names(p: &Path) -> Result<Vec<Vec<u8>>> {
 
 pub fn os(b: &[u8]) -> &OsStr {
     OsStr::from_bytes(b)
+}
+
+/// A file mapped into memory.
+pub struct Mapped(*const u8, usize);
+unsafe impl Send for Mapped {}
+unsafe impl Sync for Mapped {}
+
+impl Mapped {
+    /// The file must not change while it is mapped.
+    pub fn new(f: &File) -> Result<Mapped> {
+        let len = f.metadata()?.len() as usize;
+        if len == 0 {
+            return Ok(Mapped(std::ptr::NonNull::dangling().as_ptr(), 0)); // mmap refuses these
+        }
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, f.as_raw_fd(), 0) };
+        if at == libc::MAP_FAILED { Err(Error::last_os_error()) } else { Ok(Mapped(at.cast(), len)) }
+    }
+}
+
+impl std::ops::Deref for Mapped {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.0, self.1) }
+    }
+}
+
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        if self.1 > 0 {
+            unsafe { libc::munmap(self.0.cast_mut().cast(), self.1) };
+        }
+    }
+}
+
+/// Everything `f` has left to read, copied by the kernel. Reading that into a
+/// growing buffer moves large input many times.
+pub fn slurp(f: &mut File) -> Result<Mapped> {
+    let mut m =
+        File::from(unsafe { OwnedFd::from_raw_fd(check(libc::memfd_create(c"blob".as_ptr(), libc::MFD_CLOEXEC))?) });
+    std::io::copy(f, &mut m)?;
+    Mapped::new(&m)
 }
