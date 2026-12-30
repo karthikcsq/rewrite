@@ -96,6 +96,7 @@ sudo python3 tests/same.py target/release/layerfast target/reference /path/on/di
 Docker compresses each new layer with Go's gzip on one thread, then decompresses the result to unpack it again.
 
 - `src/changes.rs` lists what a layer changed from its overlayfs directory, and `src/pack.rs` lays out the tar first, so threads can read, hash and compress separate 1 MiB pieces.
+- `src/dense.rs` finds 1 MiB pieces without repeats, such as model weights, archives and wheels, and does not let deflate search them. Such layers pack 2x to 3x faster on 16 cores and 4x to 8x on one, and their size changes by -0.2% to +0.4%.
 - `src/gzip.rs` writes one normal gzip stream whose pieces do not refer to each other, and an index in an empty second member that other tools skip. With the index the layer unpacks in parallel.
 - `src/inflate.rs` unpacks other people's gzip in parallel. Each thread searches for a block start, decodes with markers for the 32 KiB it cannot see, and the markers are filled in once the piece before is done. Pieces that grow past 2 MiB are finished in order, so a layer that shrinks 100 times does not fill the memory. The method is from [pugz](https://github.com/Piezoid/pugz) and [rapidgzip](https://github.com/mxmlnkn/rapidgzip).
 - `src/unpack.rs` reads the tar on one thread and writes files on up to 16.

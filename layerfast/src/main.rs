@@ -1,5 +1,6 @@
 //! Packs and unpacks container image layers for containerd and Docker.
 mod changes;
+mod dense;
 mod entry;
 mod gzip;
 mod header;
