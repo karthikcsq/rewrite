@@ -17,6 +17,8 @@ Docker 29.7.1 with containerd image store, overlayfs on ext4, Ryzen AI Max+ 395 
 
 **If you want most of this without installing anything, use the zstd setting.** Its layers are also 4% smaller than gzip. layerfast keeps gzip and adds 0.1% to the size.
 
+**Do not combine the zstd setting with step 3 of the install.** A one-line zstd layer on python:3.12 then takes 1.2 s to export instead of 0.07 s. See [zstd and other settings](#zstd-and-other-compression-settings).
+
 Whole pulls from a registry on the same machine, five runs each. Times varied by up to 4x between runs, because the disk was still writing the image before:
 
 | `docker pull` | Docker | layerfast |
@@ -28,7 +30,9 @@ Whole pulls from a registry on the same machine, five runs each. Times varied by
 
 With 4 cores pulls were 1.6x to 2.1x faster. A 6 GB PyTorch layer unpacks in 3.5 s.
 
-What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
+`docker commit` of a container with a one-line change went from 1.40 s to 0.06 s on python:3.12, and from 7.6 s to 0.05 s on a base with 200,000 more files. containerd compares the whole image with the container, while layerfast reads only what changed. With 40,000 changed files it was 7.8x faster, and 3.2x with 2 cores. On alpine there was no difference. Medians of five runs.
+
+What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. Exports with `compression=zstd`, `compression=estargz` or a `compression-level` never reach layerfast, and step 3 of the install makes them slower. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
 
 It used up to 1 GB of memory while unpacking the PyTorch layer, and under 100 MB when idle.
 
@@ -38,7 +42,7 @@ It used up to 1 GB of memory while unpacking the PyTorch layer, and under 100 MB
 
 1. `cargo build --release`, copy the binary to `/usr/local/bin`, and enable `install/layerfast.service`.
 2. Merge `install/containerd.toml` into `/etc/containerd/config.toml`.
-3. Copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`.
+3. Only if your builds export gzip without a level (Docker's default) or uncompressed layers: copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`. **Skip this step if you set `compression=zstd`, `compression=estargz` or `compression-level`.**
 4. Restart containerd and Docker. Running containers stop unless live restore is on.
 
 To keep containers running, set `"live-restore": true` in `/etc/docker/daemon.json`, run `systemctl reload docker`, then stop Docker, restart containerd and start Docker. To turn it off again, set it to `false` and reload. Removing the line does not turn it off until Docker restarts. On the first install 23 containers kept running this way.
@@ -47,7 +51,22 @@ To keep containers running, set `"live-restore": true` in `/etc/docker/daemon.js
 
 **If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once, which was checked by killing it.
 
-Step 3 sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls do not need it.
+Step 3 sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls and `docker commit` do not need it.
+
+### zstd and other compression settings
+
+BuildKit never asks containerd for zstd, estargz or gzip with a `compression-level`. With step 3 it makes those layers itself, but by comparing the whole base image with the new one, for every new layer. The variable covers all formats at once, so choose by what you export. Export and unpack, medians in seconds:
+
+| New layer | Plain Docker | layerfast with step 3 | layerfast without step 3 |
+|---|---:|---:|---:|
+| 40,000 files (159 MB), gzip | 6.9 | **1.4** | 6.2 |
+| 40,000 files (159 MB), zstd | 2.0 | 6.3 | **1.5** |
+| One line on python:3.12, zstd | 0.07 | 1.18 | not run |
+| One line on a base with 200,000 more files, zstd | 0.07 | 6.7 | not run |
+
+- **You export zstd, estargz or a set level:** skip step 3. Pulls, unpacking and `docker commit` stay fast, and exports run at BuildKit's own speed.
+- **You export plain gzip:** use step 3. Without it these exports lose their gain.
+- **You do both:** skip step 3 and use zstd for the large layers, or keep it and accept the slow zstd exports. [buildkit-zstd](../buildkit-zstd) is a small BuildKit patch that removes the choice.
 
 ## Same results
 

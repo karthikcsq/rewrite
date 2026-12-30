@@ -51,7 +51,7 @@ try:
                "--entrypoint", "sh", "docker:29.7.1-dind", "-c", START, kind)
     time.sleep(8)
     for r in range(ROUNDS + 1):  # the first round installs and is not counted
-        for label, extra in (("docker", ""), ("docker, zstd", ",compression=zstd"), ("layerfast", "")):
+        for label, extra in (("docker", ""), ("docker, zstd", ",compression=zstd"), ("layerfast", ""), ("layerfast, zstd", ",compression=zstd")):
             name = names[label.split(",")[0]]
             docker("exec", name, "sync")
             log = docker("exec", "-i", name, "docker", "build", "--progress=plain", "--build-arg", f"N={time.time()}",
@@ -59,7 +59,7 @@ try:
             if r:
                 times.setdefault(label, []).append(float(re.findall(r"#\d+ DONE ([\d.]+)s", log)[-1]))
     for label, t in times.items():
-        print(f"{label:14} export and unpack: median {statistics.median(t):.1f} s ({min(t):.1f} to {max(t):.1f})")
+        print(f"{label:15} export and unpack: median {statistics.median(t):.1f} s ({min(t):.1f} to {max(t):.1f})")
     print(docker("exec", names["layerfast"], "sh", "-c", "grep -c packed /var/log/layerfast.log; grep 'left to' /var/log/layerfast.log || true"))
 finally:
     subprocess.run(["docker", "rm", "-f", *names.values()], capture_output=True)
