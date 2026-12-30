@@ -4,6 +4,7 @@
 //! own and ends on a byte boundary. An empty second member holds the length of
 //! each piece in its extra field, as eStargz does for its index. Other tools
 //! skip it.
+use crate::dense;
 use crate::pack::CHUNK;
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 use std::io::{Error, ErrorKind, Result};
@@ -27,6 +28,9 @@ impl Deflater {
     }
 
     pub fn chunk(&mut self, raw: &[u8], last: bool) -> Result<Vec<u8>> {
+        if dense::is_dense(raw) {
+            return Ok(dense::deflate(raw, last));
+        }
         let z = &mut self.0;
         z.reset();
         let flush = if last { FlushCompress::Finish } else { FlushCompress::Full };
