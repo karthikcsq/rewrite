@@ -1,0 +1,1066 @@
+diff --git a/client/testdata/compatibility/common/default-gzip/v40/config.json b/client/testdata/compatibility/common/default-gzip/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/default-gzip/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/default-gzip/v40/manifest.json b/client/testdata/compatibility/common/default-gzip/v40/manifest.json
+new file mode 100644
+index 0000000..01724d0
+--- /dev/null
++++ b/client/testdata/compatibility/common/default-gzip/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:b72a00fbfc52e665cbe60a8827e5353206e9197014e53375961da3fb6c2417cc",
++      "size": 2212812,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:8cdd97546925fd961736588ea350e9bacad9dc6ae76aa3c17566d5b634b2f97a",
++      "size": 176,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:92d69abcdc0f20d434a15f91fca27348c18db0a35619d6c97fe9484763dc3cc4",
++      "size": 237,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:dad578c384ef3466eb6de70ad16acc1cb752610dd3f33c2be104ccce3972ddc1",
++      "size": 197,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/gzip-level-0/v40/config.json b/client/testdata/compatibility/common/gzip-level-0/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/gzip-level-0/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/gzip-level-0/v40/manifest.json b/client/testdata/compatibility/common/gzip-level-0/v40/manifest.json
+new file mode 100644
+index 0000000..5f8cf01
+--- /dev/null
++++ b/client/testdata/compatibility/common/gzip-level-0/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:f2ede7a2138ccf0cda75af51d44b4238810b55478e37fc179ec421107432f327",
++      "size": 4492693,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:557c74362a48d11ddfc094597040051f64cbc4c668337d658fa70a4e49305f8b",
++      "size": 3609,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:081e0bfd0ecbb5809544baafe8caea332ace6a26b0cb6dd17d8a97a766f28455",
++      "size": 6169,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:dd21e8d039bc731ea6ee16d0186c1e39d4a13b790bd7e2baec31d5b6501d2dbe",
++      "size": 4121,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/gzip-level-9/v40/config.json b/client/testdata/compatibility/common/gzip-level-9/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/gzip-level-9/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/gzip-level-9/v40/manifest.json b/client/testdata/compatibility/common/gzip-level-9/v40/manifest.json
+new file mode 100644
+index 0000000..dfa0cfa
+--- /dev/null
++++ b/client/testdata/compatibility/common/gzip-level-9/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:72bad8c42b71cb0513f2b30906a8bd2968dfb9fbbc4b77c990b320f86cc43070",
++      "size": 2203860,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:a4a59efe465b65d1f045a9972c8902b3514d3ce428b9530b94e69a80a227e59c",
++      "size": 163,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:15cb5162d2506215c2162b6d260aafb953defbbabe2b80121e2c2e1b9d4cc157",
++      "size": 221,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:c7955ac0644ef878953934118f7d2147abe8e4619fe256eac15c680e8e0b0fb8",
++      "size": 183,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/manifest-annotation/v40/config.json b/client/testdata/compatibility/common/manifest-annotation/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/manifest-annotation/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/manifest-annotation/v40/manifest.json b/client/testdata/compatibility/common/manifest-annotation/v40/manifest.json
+new file mode 100644
+index 0000000..02170ae
+--- /dev/null
++++ b/client/testdata/compatibility/common/manifest-annotation/v40/manifest.json
+@@ -0,0 +1,46 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:b72a00fbfc52e665cbe60a8827e5353206e9197014e53375961da3fb6c2417cc",
++      "size": 2212812,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:8cdd97546925fd961736588ea350e9bacad9dc6ae76aa3c17566d5b634b2f97a",
++      "size": 176,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:92d69abcdc0f20d434a15f91fca27348c18db0a35619d6c97fe9484763dc3cc4",
++      "size": 237,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:dad578c384ef3466eb6de70ad16acc1cb752610dd3f33c2be104ccce3972ddc1",
++      "size": 197,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ],
++  "annotations": {
++    "org.opencontainers.image.title": "compatibility-test"
++  }
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/oci-mediatypes/v40/config.json b/client/testdata/compatibility/common/oci-mediatypes/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/oci-mediatypes/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/oci-mediatypes/v40/manifest.json b/client/testdata/compatibility/common/oci-mediatypes/v40/manifest.json
+new file mode 100644
+index 0000000..01724d0
+--- /dev/null
++++ b/client/testdata/compatibility/common/oci-mediatypes/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:b72a00fbfc52e665cbe60a8827e5353206e9197014e53375961da3fb6c2417cc",
++      "size": 2212812,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:8cdd97546925fd961736588ea350e9bacad9dc6ae76aa3c17566d5b634b2f97a",
++      "size": 176,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:92d69abcdc0f20d434a15f91fca27348c18db0a35619d6c97fe9484763dc3cc4",
++      "size": 237,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:dad578c384ef3466eb6de70ad16acc1cb752610dd3f33c2be104ccce3972ddc1",
++      "size": 197,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/provenance-attestation/v40/config.json b/client/testdata/compatibility/common/provenance-attestation/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/provenance-attestation/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/provenance-attestation/v40/manifest.json b/client/testdata/compatibility/common/provenance-attestation/v40/manifest.json
+new file mode 100644
+index 0000000..01724d0
+--- /dev/null
++++ b/client/testdata/compatibility/common/provenance-attestation/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:b72a00fbfc52e665cbe60a8827e5353206e9197014e53375961da3fb6c2417cc",
++      "size": 2212812,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:8cdd97546925fd961736588ea350e9bacad9dc6ae76aa3c17566d5b634b2f97a",
++      "size": 176,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:92d69abcdc0f20d434a15f91fca27348c18db0a35619d6c97fe9484763dc3cc4",
++      "size": 237,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
++      "digest": "sha256:dad578c384ef3466eb6de70ad16acc1cb752610dd3f33c2be104ccce3972ddc1",
++      "size": 197,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/uncompressed/v40/config.json b/client/testdata/compatibility/common/uncompressed/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/uncompressed/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/uncompressed/v40/manifest.json b/client/testdata/compatibility/common/uncompressed/v40/manifest.json
+new file mode 100644
+index 0000000..0f36ce3
+--- /dev/null
++++ b/client/testdata/compatibility/common/uncompressed/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar",
++      "digest": "sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17",
++      "size": 4492288,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar",
++      "digest": "sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654",
++      "size": 3584,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar",
++      "digest": "sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042",
++      "size": 6144,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar",
++      "digest": "sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466",
++      "size": 4096,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/zstd-oci-types/v40/config.json b/client/testdata/compatibility/common/zstd-oci-types/v40/config.json
+new file mode 100644
+index 0000000..92de2ce
+--- /dev/null
++++ b/client/testdata/compatibility/common/zstd-oci-types/v40/config.json
+@@ -0,0 +1 @@
++{"architecture":"amd64","config":{"Hostname":"","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["sh"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":null},"container":"adfa050237a5fcf9f1e5ad6351b3665e4b99e0c12f33bdd3535b8fb001f9dd2e","container_config":{"Hostname":"adfa050237a5","Domainname":"","User":"","AttachStdin":false,"AttachStdout":false,"AttachStderr":false,"Tty":false,"OpenStdin":false,"StdinOnce":false,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Cmd":["/bin/sh","-c","#(nop) ","CMD [\"sh\"]"],"Image":"sha256:919de79e94ce464098cec8a4796f27aa2d0c93985e27f6a157c8bbb557568013","Volumes":null,"WorkingDir":"","Entrypoint":null,"OnBuild":null,"Labels":{}},"created":"2015-10-21T07:28:00Z","docker_version":"20.10.23","history":[{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop) ADD file:7e9002edaafd4e4579b65c8f0aaabde1aeb7fd3f8d95579f7fd3443cef785fd1 in / "},{"created":"2015-10-21T07:28:00Z","created_by":"/bin/sh -c #(nop)  CMD [\"sh\"]","empty_layer":true},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /proc, mkdir /sys, mkdir /base, mkfile /base/base.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mkdir /inputs/git, mkfile /inputs/llb.txt, copy /artifact.txt /inputs/http.txt, copy /git.txt /inputs/git/git.txt, copy /sub/nested.txt /inputs/git/nested.txt","comment":"buildkit.exporter.image.v0"},{"created":"2015-10-21T07:28:00Z","created_by":"mount / from exec sh -eux -c \nmkdir -p /generated/deeper\necho exec-fixture \u003e /generated/exec.txt\necho nested-exec \u003e /generated/deeper/nested.txt\n","comment":"buildkit.exporter.image.v0"}],"os":"linux","rootfs":{"type":"layers","diff_ids":["sha256:fe4922f0a3ca2aa707ca0f8cc53937e947fec1157a09302baf11904258d67d17","sha256:007165e99d6304af5653e8a8cc1c8886e5719cf31bf09cbd9f50fa09008ef654","sha256:9228085939d1444bd500ac8a4f8ee9d39fed1e5905da0968ffed61887ab41042","sha256:672c0da84adab23797eebbf41315e289f03b02e266bdd6f6e88a7736583a4466"]}}
+\ No newline at end of file
+diff --git a/client/testdata/compatibility/common/zstd-oci-types/v40/manifest.json b/client/testdata/compatibility/common/zstd-oci-types/v40/manifest.json
+new file mode 100644
+index 0000000..0787e49
+--- /dev/null
++++ b/client/testdata/compatibility/common/zstd-oci-types/v40/manifest.json
+@@ -0,0 +1,43 @@
++{
++  "schemaVersion": 2,
++  "mediaType": "application/vnd.oci.image.manifest.v1+json",
++  "config": {
++    "mediaType": "application/vnd.oci.image.config.v1+json",
++    "digest": "sha256:1772fd0a3b45a62fc5e23737bf8aa63ea2cb178a02e57cec4d14ef9e6fcc4c95",
++    "size": 2295
++  },
++  "layers": [
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
++      "digest": "sha256:732ad1c88bfbc8aa6f9d98b0aa872a79298affbec456265500477eaf7b3acad4",
++      "size": 1997110,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
++      "digest": "sha256:72a37ade5c8308d1328a61790c83d4f6cc2e6a18cdbf96f17058766d61758100",
++      "size": 170,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
++      "digest": "sha256:cdd742478917b2382493c0c3ccf484ffa94833015e81b7b084c608bb8405affa",
++      "size": 232,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    },
++    {
++      "mediaType": "application/vnd.oci.image.layer.v1.tar+zstd",
++      "digest": "sha256:ef0abf1996faa0809cea6e2f7f971089f5990894c5b267927f9776e073a75325",
++      "size": 186,
++      "annotations": {
++        "buildkit/rewritten-timestamp": "1445412480"
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/control/control.go b/control/control.go
+index 53b23fa..53c4871 100644
+--- a/control/control.go
++++ b/control/control.go
+@@ -481,6 +481,10 @@ func (c *Controller) Solve(ctx context.Context, req *controlapi.SolveRequest) (*
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	for i := range cacheExporters {
++		// layers created for the cache are reused by the image exporters
++		cacheExporters[i].Compression = cacheExporters[i].Compression.SetParallelGzip(compatibilityVersion >= compat.CompatibilityVersion036)
++	}
+ 
+ 	var cacheImports []frontend.CacheOptionsEntry
+ 	for _, im := range req.Cache.Imports {
+diff --git a/docs/build-repro.md b/docs/build-repro.md
+index 99308d9..209f342 100644
+--- a/docs/build-repro.md
++++ b/docs/build-repro.md
+@@ -89,11 +89,20 @@ BuildKit currently supports these values:
+ 
+ - `10` for the `v0.13.0` and `v0.14.0` historical path
+ - `20` for the `v0.15.0` through `v0.31.x` path
+-- `30` for the current path
++- `30` for the `v0.32.0` through `v0.35.x` path
++- `40` for the current path
++
++### `40`
++
++`40` is the current compatibility version.
++
++Compared to `30`, gzip-compressed layers are created with a parallel compressor. The uncompressed layers and their diff IDs are the same, but the digests of the compressed blobs are different.
++
++Layers that are already in the build cache are not compressed again when the compatibility version changes. Use `--no-cache` to reproduce the digests of an earlier build.
+ 
+ ### `30`
+ 
+-`30` is the current compatibility version.
++`30` represents the historical `v0.32.0` through `v0.35.x` path.
+ 
+ Compared to `20`, `30` changes the default image exporter media type behavior:
+ 
+diff --git a/exporter/containerimage/writer.go b/exporter/containerimage/writer.go
+index 93c539d..3fbcc9e 100644
+--- a/exporter/containerimage/writer.go
++++ b/exporter/containerimage/writer.go
+@@ -81,6 +81,8 @@ func (ic *ImageWriter) Commit(ctx context.Context, inp *exporter.Source, session
+ 		return nil, nil, solvererrdefs.NewUnsupportedCompatibilityFeatureError(compatibilityVersion, feature)
+ 	}
+ 
++	opts.RefCfg.Compression = opts.RefCfg.Compression.SetParallelGzip(compatibilityVersion >= compat.CompatibilityVersion036)
++
+ 	isMap := len(inp.Refs) > 0
+ 
+ 	ps, err := exptypes.ParsePlatforms(inp.Metadata)
+diff --git a/solver/llbsolver/compat/compat.go b/solver/llbsolver/compat/compat.go
+index d66120d..e6ff092 100644
+--- a/solver/llbsolver/compat/compat.go
++++ b/solver/llbsolver/compat/compat.go
+@@ -10,7 +10,8 @@ const (
+ 	CompatibilityVersion013     = 10
+ 	CompatibilityVersion015     = 20
+ 	CompatibilityVersion031     = 30
+-	CompatibilityVersionCurrent = CompatibilityVersion031
++	CompatibilityVersion036     = 40
++	CompatibilityVersionCurrent = CompatibilityVersion036
+ )
+ 
+ // JobValueKey is the key used to store the compatibility version on a solver
+@@ -21,6 +22,7 @@ var supportedCompatibilityVersions = []int{
+ 	CompatibilityVersion013,
+ 	CompatibilityVersion015,
+ 	CompatibilityVersion031,
++	CompatibilityVersion036,
+ }
+ 
+ func SupportedCompatibilityVersions() []int {
+diff --git a/solver/llbsolver/compat/compat_test.go b/solver/llbsolver/compat/compat_test.go
+index 464a3c6..e1d1558 100644
+--- a/solver/llbsolver/compat/compat_test.go
++++ b/solver/llbsolver/compat/compat_test.go
+@@ -7,13 +7,13 @@ import (
+ )
+ 
+ func TestSupportedCompatibilityVersions(t *testing.T) {
+-	require.Equal(t, []int{10, 20, 30}, SupportedCompatibilityVersions())
+-	require.Equal(t, 30, CompatibilityVersionCurrent)
++	require.Equal(t, []int{10, 20, 30, 40}, SupportedCompatibilityVersions())
++	require.Equal(t, 40, CompatibilityVersionCurrent)
+ }
+ 
+ func TestValidateCompatibilityVersion(t *testing.T) {
+ 	require.NoError(t, ValidateCompatibilityVersion(CompatibilityVersion013))
+ 	require.NoError(t, ValidateCompatibilityVersion(CompatibilityVersionCurrent))
+ 	require.ErrorContains(t, ValidateCompatibilityVersion(11), "unsupported compatibility-version 11")
+-	require.ErrorContains(t, ValidateCompatibilityVersion(40), "upgrade buildkit")
++	require.ErrorContains(t, ValidateCompatibilityVersion(50), "upgrade buildkit")
+ }
+diff --git a/util/compression/compression.go b/util/compression/compression.go
+index a7a7b06..7012868 100644
+--- a/util/compression/compression.go
++++ b/util/compression/compression.go
+@@ -57,6 +57,9 @@ type Config struct {
+ 	Type  Type
+ 	Force bool
+ 	Level *int
++	// ParallelGzip selects the parallel gzip writer. It produces different bytes
++	// than the default one, so it depends on the compatibility version.
++	ParallelGzip bool
+ }
+ 
+ func New(t Type) Config {
+@@ -70,6 +73,11 @@ func (c Config) SetForce(v bool) Config {
+ 	return c
+ }
+ 
++func (c Config) SetParallelGzip(v bool) Config {
++	c.ParallelGzip = v
++	return c
++}
++
+ func (c Config) SetLevel(l int) Config {
+ 	c.Level = &l
+ 	return c
+diff --git a/util/compression/gzip.go b/util/compression/gzip.go
+index c8f0180..bbdb594 100644
+--- a/util/compression/gzip.go
++++ b/util/compression/gzip.go
+@@ -6,6 +6,7 @@ import (
+ 
+ 	"github.com/containerd/containerd/v2/core/content"
+ 	"github.com/containerd/containerd/v2/core/images"
++	"github.com/klauspost/compress/flate"
+ 	ocispecs "github.com/opencontainers/image-spec/specs-go/v1"
+ )
+ 
+@@ -56,6 +57,13 @@ func (c gzipType) String() string {
+ 
+ func gzipWriter(comp Config) func(io.Writer) (io.WriteCloser, error) {
+ 	return func(dest io.Writer) (io.WriteCloser, error) {
++		if comp.ParallelGzip {
++			level := parallelGzipDefaultLevel
++			if comp.Level != nil && *comp.Level != flate.DefaultCompression {
++				level = *comp.Level
++			}
++			return newParallelGzipWriter(dest, level, defaultGzipLimiter())
++		}
+ 		level := go126GzipDefaultCompression
+ 		if comp.Level != nil {
+ 			level = *comp.Level
+diff --git a/util/compression/parallelgzip.go b/util/compression/parallelgzip.go
+new file mode 100644
+index 0000000..570e873
+--- /dev/null
++++ b/util/compression/parallelgzip.go
+@@ -0,0 +1,267 @@
++package compression
++
++import (
++	"bytes"
++	"encoding/binary"
++	"hash/crc32"
++	"io"
++	"runtime"
++	"sync"
++
++	"github.com/klauspost/compress/flate"
++	"github.com/pkg/errors"
++)
++
++const (
++	// parallelGzipBlockSize is the amount of input compressed as one unit. It
++	// affects the output, so changing it changes layer digests.
++	parallelGzipBlockSize = 1 << 20
++	// parallelGzipDictSize is the DEFLATE window. Every block is primed with
++	// the end of the previous one, so that splitting costs little compression.
++	parallelGzipDictSize = 32 << 10
++	// parallelGzipDefaultLevel comes within about 1% of the size that level 6 of
++	// compress/gzip gives. Lower levels of this encoder are faster, but make
++	// layers 3-4% larger.
++	parallelGzipDefaultLevel = 7
++	// parallelGzipMaxBlocks caps the default budget. Hashing the layer is
++	// sequential, so more blocks than this would only cost memory.
++	parallelGzipMaxBlocks = 64
++)
++
++// defaultGzipLimiter is shared by all layers that are compressed in this process.
++var defaultGzipLimiter = sync.OnceValue(func() *gzipLimiter {
++	return newGzipLimiter(min(runtime.GOMAXPROCS(0), parallelGzipMaxBlocks))
++})
++
++// gzipLimiter bounds the number of blocks that are held in memory by all of
++// its writers together.
++//
++// Memory use is therefore limited by the size of the limiter, and not by the
++// number of CPUs times the number of layers. In addition, each open writer has
++// one block it is filling. A writer that has no blocks in flight and can't get
++// a slot compresses in the calling goroutine, so every writer makes progress
++// regardless of what the others are doing.
++type gzipLimiter struct {
++	slots chan struct{}
++	// input buffers with capacity for the dictionary and a full block
++	inputs sync.Pool
++	// compressed output, *bytes.Buffer
++	outputs sync.Pool
++	// *flate.Writer by level
++	compressors sync.Map
++}
++
++func newGzipLimiter(n int) *gzipLimiter {
++	return &gzipLimiter{slots: make(chan struct{}, max(n, 1))}
++}
++
++func (l *gzipLimiter) compress(dst io.Writer, b *gzipBlock, level int) error {
++	v, ok := l.compressors.Load(level)
++	if !ok {
++		v, _ = l.compressors.LoadOrStore(level, &sync.Pool{})
++	}
++	pool := v.(*sync.Pool)
++	fw, ok := pool.Get().(*flate.Writer)
++	if !ok {
++		var err error
++		if fw, err = flate.NewWriter(nil, level); err != nil {
++			return err
++		}
++	}
++	defer pool.Put(fw)
++	fw.ResetDict(dst, b.buf[:b.dict])
++	if _, err := fw.Write(b.buf[b.dict:]); err != nil {
++		return err
++	}
++	if b.final {
++		return fw.Close()
++	}
++	// ends on a byte boundary, so that the next block can be appended
++	return fw.Flush()
++}
++
++type gzipBlock struct {
++	buf   []byte // dictionary followed by the data to compress
++	dict  int    // length of the dictionary
++	final bool
++	// written is closed when the block has been written to the destination
++	written chan struct{}
++}
++
++// parallelGzipWriter writes a single-member gzip stream, compressing blocks of
++// the input concurrently. The output depends only on the input and the level.
++// It does not depend on the limiter, the number of CPUs or the size of writes.
++//
++// Close must be called, also after errors. dest is not used after it returns.
++type parallelGzipWriter struct {
++	dest    io.Writer
++	level   int
++	limiter *gzipLimiter
++
++	buf    []byte // dictionary followed by pending input
++	dict   int
++	last   *gzipBlock // last block handed to a goroutine
++	digest uint32
++	size   uint32
++	closed bool
++
++	mu  sync.Mutex
++	err error
++}
++
++func newParallelGzipWriter(dest io.Writer, level int, limiter *gzipLimiter) (io.WriteCloser, error) {
++	if level < flate.HuffmanOnly || level > flate.BestCompression {
++		return nil, errors.Errorf("gzip: invalid compression level: %d", level)
++	}
++	z := &parallelGzipWriter{dest: dest, level: level, limiter: limiter}
++	header := [10]byte{0: 0x1f, 1: 0x8b, 2: 8, 9: 255}
++	switch level {
++	case flate.BestCompression:
++		header[8] = 2
++	case flate.BestSpeed:
++		header[8] = 4
++	}
++	if _, err := dest.Write(header[:]); err != nil {
++		return nil, err
++	}
++	return z, nil
++}
++
++func (z *parallelGzipWriter) Write(p []byte) (int, error) {
++	if z.closed {
++		return 0, errors.New("gzip: write to closed writer")
++	}
++	n := 0
++	for len(p) > 0 {
++		if err := z.getErr(); err != nil {
++			return n, err
++		}
++		if len(z.buf)-z.dict == parallelGzipBlockSize {
++			z.next(false)
++		}
++		c := min(len(p), parallelGzipBlockSize-(len(z.buf)-z.dict))
++		z.buf = append(z.buf, p[:c]...)
++		z.digest = crc32.Update(z.digest, crc32.IEEETable, p[:c])
++		z.size += uint32(c)
++		p = p[c:]
++		n += c
++	}
++	return n, nil
++}
++
++func (z *parallelGzipWriter) Close() error {
++	if z.closed {
++		return z.getErr()
++	}
++	z.closed = true
++	if z.getErr() == nil {
++		z.next(true)
++	}
++	z.wait()
++	if err := z.getErr(); err != nil {
++		return err
++	}
++	var trailer [8]byte
++	binary.LittleEndian.PutUint32(trailer[:4], z.digest)
++	binary.LittleEndian.PutUint32(trailer[4:], z.size)
++	_, err := z.dest.Write(trailer[:])
++	z.setErr(err)
++	return err
++}
++
++// next compresses the pending input and starts a new block.
++func (z *parallelGzipWriter) next(final bool) {
++	b := &gzipBlock{buf: z.buf, dict: z.dict, final: final}
++	z.buf, z.dict = nil, 0
++	if !final {
++		buf, _ := z.limiter.inputs.Get().(*[]byte)
++		if buf == nil {
++			s := make([]byte, 0, parallelGzipDictSize+parallelGzipBlockSize)
++			buf = &s
++		}
++		z.buf = append((*buf)[:0], b.buf[len(b.buf)-parallelGzipDictSize:]...)
++		z.dict = parallelGzipDictSize
++	}
++
++	if (final && z.last == nil) || !z.acquire() {
++		z.wait()
++		if z.getErr() == nil {
++			z.setErr(z.limiter.compress(z.dest, b, z.level))
++		}
++		z.limiter.putInput(b.buf)
++		return
++	}
++
++	prev := z.last
++	b.written = make(chan struct{})
++	z.last = b
++	go func() {
++		defer func() {
++			<-z.limiter.slots
++			close(b.written)
++		}()
++		out, _ := z.limiter.outputs.Get().(*bytes.Buffer)
++		if out == nil {
++			out = &bytes.Buffer{}
++		}
++		out.Reset()
++		defer z.limiter.outputs.Put(out)
++		err := z.limiter.compress(out, b, z.level)
++		z.limiter.putInput(b.buf)
++		b.buf = nil
++		if prev != nil {
++			<-prev.written
++		}
++		if err == nil && z.getErr() == nil {
++			_, err = z.dest.Write(out.Bytes())
++		}
++		z.setErr(err)
++	}()
++}
++
++// acquire takes a slot of the limiter. It returns false if there is none and
++// this writer has nothing in flight anymore.
++func (z *parallelGzipWriter) acquire() bool {
++	select {
++	case z.limiter.slots <- struct{}{}:
++		return true
++	default:
++	}
++	if z.last == nil {
++		return false
++	}
++	select {
++	case z.limiter.slots <- struct{}{}:
++		return true
++	case <-z.last.written:
++		return false
++	}
++}
++
++// wait returns when all blocks in flight have been written.
++func (z *parallelGzipWriter) wait() {
++	if z.last != nil {
++		<-z.last.written
++		z.last = nil
++	}
++}
++
++func (l *gzipLimiter) putInput(b []byte) {
++	if cap(b) >= parallelGzipDictSize+parallelGzipBlockSize {
++		l.inputs.Put(&b)
++	}
++}
++
++func (z *parallelGzipWriter) getErr() error {
++	z.mu.Lock()
++	defer z.mu.Unlock()
++	return z.err
++}
++
++func (z *parallelGzipWriter) setErr(err error) {
++	z.mu.Lock()
++	defer z.mu.Unlock()
++	if z.err == nil {
++		z.err = err
++	}
++}
+diff --git a/util/compression/parallelgzip_test.go b/util/compression/parallelgzip_test.go
+new file mode 100644
+index 0000000..d409bf9
+--- /dev/null
++++ b/util/compression/parallelgzip_test.go
+@@ -0,0 +1,170 @@
++package compression
++
++import (
++	"bytes"
++	"compress/gzip"
++	"io"
++	"math/rand"
++	"runtime"
++	"strconv"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/pkg/errors"
++	"github.com/stretchr/testify/require"
++)
++
++// gzipTestData mixes text-like and incompressible runs.
++func gzipTestData(seed int64, n int) []byte {
++	r := rand.New(rand.NewSource(seed)) //nolint:gosec
++	words := []string{"import ", "return ", "self.", "layer", "buildkit/", "0o644", "\n    ", "def "}
++	buf := make([]byte, 0, n+4096)
++	for len(buf) < n {
++		if r.Intn(200) == 0 {
++			b := make([]byte, r.Intn(4096))
++			r.Read(b)
++			buf = append(buf, b...)
++			continue
++		}
++		buf = append(buf, words[r.Intn(len(words))]...)
++		buf = strconv.AppendInt(buf, int64(r.Intn(1000)), 10)
++	}
++	return buf[:n]
++}
++
++func parallelGzip(t testing.TB, l *gzipLimiter, level int, src []byte, chunk int) []byte {
++	var out bytes.Buffer
++	w, err := newParallelGzipWriter(&out, level, l)
++	require.NoError(t, err)
++	for p := src; len(p) > 0; {
++		c := min(chunk, len(p))
++		n, err := w.Write(p[:c])
++		require.NoError(t, err)
++		require.Equal(t, c, n)
++		p = p[c:]
++	}
++	require.NoError(t, w.Close())
++	return out.Bytes()
++}
++
++func TestParallelGzip(t *testing.T) {
++	const bs = parallelGzipBlockSize
++	for _, level := range []int{-2, 0, 1, 6, 7, 9} {
++		for _, size := range []int{0, 1, bs - 1, bs, bs + 1, 3*bs + 77} {
++			src := gzipTestData(int64(size), size)
++			want := parallelGzip(t, newGzipLimiter(1), level, src, 32<<10)
++
++			r, err := gzip.NewReader(bytes.NewReader(want))
++			require.NoError(t, err)
++			r.Multistream(false)
++			got, err := io.ReadAll(r)
++			require.NoError(t, err)
++			require.True(t, bytes.Equal(src, got), "level=%d size=%d", level, size)
++
++			// neither the limiter nor the size of writes affect the output
++			l := newGzipLimiter(8)
++			for _, chunk := range []int{4093, 3 * bs} {
++				require.True(t, bytes.Equal(want, parallelGzip(t, l, level, src, chunk)), "level=%d size=%d chunk=%d", level, size, chunk)
++			}
++		}
++	}
++	_, err := newParallelGzipWriter(io.Discard, 10, newGzipLimiter(1))
++	require.Error(t, err)
++}
++
++// TestParallelGzipSharedLimiter compresses more layers than there are slots.
++func TestParallelGzipSharedLimiter(t *testing.T) {
++	l := newGzipLimiter(3)
++	src := gzipTestData(1, 9*parallelGzipBlockSize+5)
++	want := parallelGzip(t, newGzipLimiter(1), -1, src, 32<<10)
++	var wg sync.WaitGroup
++	got := make([][]byte, 20)
++	for i := range got {
++		wg.Go(func() { got[i] = parallelGzip(t, l, -1, src, 32<<10) })
++	}
++	wg.Wait()
++	for _, g := range got {
++		require.True(t, bytes.Equal(want, g))
++	}
++	require.Empty(t, l.slots)
++}
++
++type blockingWriter struct {
++	unblock chan struct{}
++	n       int
++}
++
++func (w *blockingWriter) Write(p []byte) (int, error) {
++	if w.n++; w.n > 1 { // let the header through
++		<-w.unblock
++	}
++	return len(p), nil
++}
++
++// TestParallelGzipStalledWriter checks that a writer holding all slots does not
++// stop another one.
++func TestParallelGzipStalledWriter(t *testing.T) {
++	l := newGzipLimiter(2)
++	src := gzipTestData(2, 4*parallelGzipBlockSize)
++	stalled := &blockingWriter{unblock: make(chan struct{})}
++	w, err := newParallelGzipWriter(stalled, -1, l)
++	require.NoError(t, err)
++	done := make(chan error, 1)
++	go func() {
++		if _, err := w.Write(src); err != nil {
++			done <- err
++			return
++		}
++		done <- w.Close()
++	}()
++	require.Eventually(t, func() bool { return len(l.slots) == 2 }, 10*time.Second, time.Millisecond)
++	require.NotEmpty(t, parallelGzip(t, l, -1, src, 32<<10))
++	close(stalled.unblock)
++	require.NoError(t, <-done)
++	require.Empty(t, l.slots)
++}
++
++type failingWriter struct{ left int }
++
++func (w *failingWriter) Write(p []byte) (int, error) {
++	if w.left -= len(p); w.left < 0 {
++		return 0, errors.New("disk full")
++	}
++	return len(p), nil
++}
++
++func TestParallelGzipWriteError(t *testing.T) {
++	src := gzipTestData(3, 8*parallelGzipBlockSize)
++	size := len(parallelGzip(t, newGzipLimiter(1), -1, src, 32<<10))
++	for _, left := range []int{10, 1000, size / 2, size - 9, size - 1} {
++		l := newGzipLimiter(4)
++		w, err := newParallelGzipWriter(&failingWriter{left: left}, -1, l)
++		require.NoError(t, err)
++		_, _ = w.Write(src)
++		require.ErrorContains(t, w.Close(), "disk full")
++		require.ErrorContains(t, w.Close(), "disk full")
++		require.Empty(t, l.slots)
++	}
++}
++
++func BenchmarkGzipLayer(b *testing.B) {
++	src := gzipTestData(4, 128<<20)
++	for name, open := range map[string]func(io.Writer) (io.WriteCloser, error){
++		"sequential": func(w io.Writer) (io.WriteCloser, error) { return newGo126GzipWriterLevel(w, -1) },
++		"parallel": func(w io.Writer) (io.WriteCloser, error) {
++			return newParallelGzipWriter(w, -1, newGzipLimiter(2*runtime.GOMAXPROCS(0)))
++		},
++	} {
++		b.Run(name, func(b *testing.B) {
++			b.SetBytes(int64(len(src)))
++			for b.Loop() {
++				w, err := open(io.Discard)
++				require.NoError(b, err)
++				_, err = w.Write(src)
++				require.NoError(b, err)
++				require.NoError(b, w.Close())
++			}
++		})
++	}
++}
