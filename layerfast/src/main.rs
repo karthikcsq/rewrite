@@ -49,7 +49,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 containerd: option("--containerd", "/run/containerd/containerd.sock"),
                 content: option("--content", "/var/lib/containerd/io.containerd.content.v1.content"),
             };
-            tokio::runtime::Runtime::new()?.block_on(service::serve(config))
+            // The async side only passes messages on. Every thread here keeps freed memory, so have few.
+            let mut runtime = tokio::runtime::Builder::new_multi_thread();
+            runtime.worker_threads(2).enable_all().on_thread_park(service::parked);
+            runtime.build()?.block_on(service::serve(config))
         }
         Some("diff") if !paths.is_empty() => {
             let plan = changes::plan(&paths[0], &paths[1..], None)?;
