@@ -60,7 +60,7 @@ Anything unusual is declined, the target directory is emptied, and containerd do
 - 8,970 tars of random overlayfs layers were identical, and so were the 26,910 trees unpacked from them.
 - Of 18,000 odd, hostile or damaged tars, 3,712 unpacked identically and the rest were declined with nothing left behind.
 - 189 layers from public images and test builds unpacked identically. None was declined.
-- The parallel gzip decoder is compared with zlib on random streams, whole and damaged.
+- The parallel gzip decoder is compared with zlib on random streams, whole and damaged. Outside the unit tests it gave the same answer on 96,000 of them.
 
 An image built with it was pushed, pulled and run by an unmodified Docker.
 
@@ -76,10 +76,10 @@ Docker compresses each new layer with Go's gzip on one thread, then decompresses
 
 - `src/changes.rs` lists what a layer changed from its overlayfs directory, and `src/pack.rs` lays out the tar first, so threads can read, hash and compress separate 1 MiB pieces.
 - `src/gzip.rs` writes one normal gzip stream whose pieces do not refer to each other, and an index in an empty second member that other tools skip. With the index the layer unpacks in parallel.
-- `src/inflate.rs` unpacks other people's gzip in parallel. Each thread searches for a block start, decodes with markers for the 32 KiB it cannot see, and the markers are filled in once the piece before is done. The method is from [pugz](https://github.com/Piezoid/pugz) and [rapidgzip](https://github.com/mxmlnkn/rapidgzip).
+- `src/inflate.rs` unpacks other people's gzip in parallel. Each thread searches for a block start, decodes with markers for the 32 KiB it cannot see, and the markers are filled in once the piece before is done. Pieces that grow past 2 MiB are finished in order, so a layer that shrinks 100 times does not fill the memory. The method is from [pugz](https://github.com/Piezoid/pugz) and [rapidgzip](https://github.com/mxmlnkn/rapidgzip).
 - `src/unpack.rs` reads the tar on one thread and writes files on up to 16.
 
-One SHA-256 per layer has to run in order, and that sets the limit.
+One SHA-256 per layer has to run in order, and that sets the limit. Layers of only already compressed files are slower than with Docker, because there is little to decompress: 200 MB unpack in 0.15 s on 4 cores, against 0.07 s with Docker's code.
 
 ## Related work
 
