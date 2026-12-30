@@ -161,8 +161,15 @@ fn deleted(path: Vec<u8>, stat: Stat) -> Event {
     Event { kind: Kind::Deleted, path, stat, link: Vec::new(), capability: None }
 }
 
-fn each(names: Vec<Vec<u8>>, f: impl Fn(Vec<u8>) -> Result<Vec<Event>> + Sync + Send) -> Result<Vec<Event>> {
-    let parts: Result<Vec<Vec<Event>>> = names.into_par_iter().map(f).collect();
+/// Says true once nobody waits for the result any more.
+pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
+
+pub fn go_on(stop: Stop) -> Result<()> {
+    if stop() { Err(Error::other("the caller has gone")) } else { Ok(()) }
+}
+
+fn each(names: Vec<Vec<u8>>, stop: Stop, f: impl Fn(Vec<u8>) -> Result<Vec<Event>> + Sync) -> Result<Vec<Event>> {
+    let parts: Result<Vec<Vec<Event>>> = names.into_par_iter().map(|name| go_on(stop).and_then(|()| f(name))).collect();
     let parts = parts?;
     let mut all = Vec::with_capacity(parts.iter().map(Vec::len).sum());
     parts.into_iter().for_each(|p| all.extend(p));
@@ -170,8 +177,8 @@ fn each(names: Vec<Vec<u8>>, f: impl Fn(Vec<u8>) -> Result<Vec<Event>> + Sync + 
 }
 
 /// Walks one directory of the upper layer. `lower` are the directories below it.
-fn walk(dir: &Path, rel: &[u8], lower: &[PathBuf]) -> Result<Vec<Event>> {
-    each(sys::read_dir_names(dir)?, |name| {
+fn walk(dir: &Path, rel: &[u8], lower: &[PathBuf], stop: Stop) -> Result<Vec<Event>> {
+    each(sys::read_dir_names(dir)?, stop, |name| {
         let full = dir.join(os(&name));
         let stat = lstat(&full)?;
         let path = join(rel, &name);
@@ -191,12 +198,12 @@ fn walk(dir: &Path, rel: &[u8], lower: &[PathBuf]) -> Result<Vec<Event>> {
         }
         if stat.is_dir() {
             out.extend(match base {
-                Some(b) if is_opaque(&full, &attrs)? => replaced(&full, &path, &b.dirs)?,
+                Some(b) if is_opaque(&full, &attrs)? => replaced(&full, &path, &b.dirs, stop)?,
                 Some(b) if !b.stat.is_dir() => {
                     return Err(unsupported("directory over a file without an opaque mark"));
                 }
-                Some(b) => walk(&full, &path, &b.dirs)?,
-                None => walk(&full, &path, &[])?,
+                Some(b) => walk(&full, &path, &b.dirs, stop)?,
+                None => walk(&full, &path, &[], stop)?,
             });
         }
         Ok(out)
@@ -205,14 +212,14 @@ fn walk(dir: &Path, rel: &[u8], lower: &[PathBuf]) -> Result<Vec<Event>> {
 
 /// A directory that was removed and made again. Overlayfs hides the old one as
 /// a whole, so both are compared name by name.
-fn replaced(dir: &Path, rel: &[u8], lower: &[PathBuf]) -> Result<Vec<Event>> {
+fn replaced(dir: &Path, rel: &[u8], lower: &[PathBuf], stop: Stop) -> Result<Vec<Event>> {
     let mut names = sys::read_dir_names(dir)?;
     for d in lower {
         names.extend(sys::read_dir_names(d)?);
     }
     names.sort_unstable();
     names.dedup();
-    each(names, |name| {
+    each(names, stop, |name| {
         let full = dir.join(os(&name));
         let path = join(rel, &name);
         let base = lookup(lower, &name)?;
@@ -233,8 +240,8 @@ fn replaced(dir: &Path, rel: &[u8], lower: &[PathBuf]) -> Result<Vec<Event>> {
         }
         if stat.is_dir() {
             out.extend(match base {
-                Some(b) if b.stat.is_dir() => replaced(&full, &path, &b.dirs)?,
-                _ => walk(&full, &path, &[])?,
+                Some(b) if b.stat.is_dir() => replaced(&full, &path, &b.dirs, stop)?,
+                _ => walk(&full, &path, &[], stop)?,
             });
         }
         Ok(out)
@@ -372,8 +379,8 @@ impl Writer<'_> {
 
 /// Lays out the tar of what `upper` changes. `lower` lists the layers below it,
 /// topmost first. `latest` caps modification times.
-pub fn plan(upper: &Path, lower: &[PathBuf], latest: Option<i64>) -> Result<Plan> {
-    let events = walk(upper, b"", lower)?;
+pub fn plan(upper: &Path, lower: &[PathBuf], latest: Option<i64>, stop: Stop) -> Result<Plan> {
+    let events = walk(upper, b"", lower, stop)?;
     let mut w = Writer {
         upper,
         latest,
