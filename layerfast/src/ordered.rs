@@ -1,6 +1,7 @@
 //! Runs jobs on many threads and hands the results over in order.
 use std::collections::BTreeMap;
 use std::io::{Error, Result};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
 use std::sync::{Condvar, Mutex};
 
@@ -47,7 +48,10 @@ pub fn run<S, T: Send>(
                         st.next += 1;
                         st.next - 1
                     };
-                    if tx.send((i, job(&mut scratch, i))).is_err() {
+                    // Without an answer for `i` everyone would wait for it forever. After a
+                    // panic nothing past `i` is used, so a half-changed `scratch` is harmless.
+                    let done = catch_unwind(AssertUnwindSafe(|| job(&mut scratch, i)));
+                    if tx.send((i, done.unwrap_or_else(|_| Err(Error::other("a worker panicked"))))).is_err() {
                         return;
                     }
                 }
@@ -81,4 +85,29 @@ pub fn run<S, T: Send>(
         drop(rx);
         result
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ends_after_a_panic() {
+        for bad in [0, 500, 999] {
+            let mut taken = 0;
+            let job = |(): &mut (), i| if i == bad { panic!("on purpose") } else { Ok(i) };
+            let r = run(
+                1000,
+                || (),
+                job,
+                |i| {
+                    assert_eq!(i, taken);
+                    taken += 1;
+                    Ok(())
+                },
+            );
+            assert_eq!(r.unwrap_err().to_string(), "a worker panicked");
+            assert_eq!(taken, bad);
+        }
+    }
 }
