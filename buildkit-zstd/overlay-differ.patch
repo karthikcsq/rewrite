@@ -1,0 +1,25 @@
+diff --git a/cache/blobs.go b/cache/blobs.go
+index bafae9b93..0d0587d59 100644
+--- a/cache/blobs.go
++++ b/cache/blobs.go
+@@ -167,14 +167,17 @@ func computeBlobChain(ctx context.Context, sr *immutableRef, createIfNeeded bool
+ 				var desc ocispecs.Descriptor
+ 
+ 				// Determine differ and error/log handling according to the platform, envvar and the snapshotter.
+-				var enableOverlay, fallback, logWarnOnErr bool
++				var enableOverlay, fallback, logWarnOnErr, forced bool
+ 				if forceOvlStr := os.Getenv("BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF"); forceOvlStr != "" && sr.kind() != Diff {
+ 					enableOverlay, err = strconv.ParseBool(forceOvlStr)
+ 					if err != nil {
+ 						return nil, errors.Wrapf(err, "invalid boolean in BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF")
+ 					}
+-					fallback = false // prohibit fallback on debug
+-				} else if !isTypeWindows(sr) {
++					// Disabling the overlay differ leaves the diff to containerd. The types it doesn't support would get the
++					// walking differ below instead, which reads both whole trees, so these keep the default.
++					forced = enableOverlay || !comp.Type.NeedsComputeDiffBySelf(comp)
++				}
++				if !forced && !isTypeWindows(sr) {
+ 					enableOverlay, fallback = true, true
+ 					switch sr.cm.Snapshotter.Name() {
+ 					case "overlayfs", "stargz":

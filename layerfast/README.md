@@ -66,7 +66,7 @@ BuildKit never asks containerd for zstd, estargz or gzip with a `compression-lev
 
 - **You export zstd, estargz or a set level:** skip step 3. Pulls, unpacking and `docker commit` stay fast, and exports run at BuildKit's own speed.
 - **You export plain gzip:** use step 3. Without it these exports lose their gain.
-- **You do both:** skip step 3 and use zstd for the large layers, or keep it and accept the slow zstd exports.
+- **You do both:** skip step 3 and use zstd for the large layers, or keep it and accept the slow zstd exports. [buildkit-zstd](../buildkit-zstd) is a small BuildKit patch that removes the choice.
 
 ## Same results
 
