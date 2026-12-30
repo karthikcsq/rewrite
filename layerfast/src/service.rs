@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::{Error, Result as IoResult};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
@@ -113,12 +113,42 @@ fn format_of(media: &str, blob: &[u8]) -> IoResult<Format> {
     if said == found { Ok(said) } else { Err(unsupported("contents that do not match the media type")) }
 }
 
+/// Gives the memory this thread has freed back to the system.
+fn collect() {
+    unsafe { libmimalloc_sys::mi_collect(true) };
+}
+
+/// Counts the requests being worked on.
+struct Busy;
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+
+impl Busy {
+    fn new() -> Busy {
+        BUSY.fetch_add(1, Ordering::Relaxed);
+        Busy
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Called when an async thread has nothing to do. That happens all the time
+/// during an upload, where collecting would slow it down.
+pub fn parked() {
+    if BUSY.load(Ordering::Relaxed) == 0 {
+        collect();
+    }
+}
+
 /// Runs `f` on its own thread and gives the memory it used back to the system.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> IoResult<T> + Send + 'static) -> Result<T, Status> {
     let r = tokio::task::spawn_blocking(|| {
         let r = f();
-        rayon::broadcast(|_| unsafe { libmimalloc_sys::mi_collect(true) });
-        unsafe { libmimalloc_sys::mi_collect(true) };
+        rayon::broadcast(|_| collect());
+        collect();
         r
     });
     Ok(r.await.map_err(|e| Status::internal(e.to_string()))??)
@@ -331,6 +361,7 @@ fn namespace<T>(r: &Request<T>) -> Result<String, Status> {
 #[tonic::async_trait]
 impl Diff for Service {
     async fn apply(&self, r: Request<ApplyRequest>) -> Result<Response<ApplyResponse>, Status> {
+        let _busy = Busy::new();
         match self.read(r.into_inner()).await {
             Ok(d) => Ok(Response::new(ApplyResponse { applied: Some(d) })),
             Err(e) => Err(decline("unpacking", e.message())),
@@ -338,6 +369,7 @@ impl Diff for Service {
     }
 
     async fn diff(&self, r: Request<DiffRequest>) -> Result<Response<DiffResponse>, Status> {
+        let _busy = Busy::new();
         let ns = namespace(&r)?;
         match self.write(r.into_inner(), &ns).await {
             Ok(d) => Ok(Response::new(DiffResponse { diff: Some(d) })),

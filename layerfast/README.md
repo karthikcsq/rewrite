@@ -30,7 +30,7 @@ With 4 cores pulls were 1.6x to 2.1x faster. A 6 GB PyTorch layer unpacks in 3.5
 
 What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
 
-It used up to 1 GB of memory while unpacking the PyTorch layer, and under 100 MB when idle.
+It used up to 1 GB of memory while unpacking the PyTorch layer. Idle after work it held 10 to 50 MB in tests with 4 and 32 threads.
 
 `bench/builds.py` repeats the build comparison with a slightly smaller Python layer.
 
