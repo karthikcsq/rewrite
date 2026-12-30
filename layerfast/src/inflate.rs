@@ -184,15 +184,20 @@ struct Tables {
     lit: Table,
     dist: Table,
     pre: Table,
+    /// Whether these are the fixed codes. Blocks with those can be tiny.
+    fixed: bool,
 }
 
 impl Tables {
     fn new() -> Self {
         let t = || Table { entries: Vec::new(), bits: 0 };
-        Tables { lit: t(), dist: t(), pre: t() }
+        Tables { lit: t(), dist: t(), pre: t(), fixed: false }
     }
 
     fn fixed(&mut self) {
+        if std::mem::replace(&mut self.fixed, true) {
+            return;
+        }
         let mut l = [8u8; 288];
         l[144..256].fill(9);
         l[256..280].fill(7);
@@ -244,6 +249,7 @@ impl Tables {
         if lens[256] == 0 {
             return None;
         }
+        self.fixed = false;
         self.lit.build(&lens[..lits], LIT_BITS, literal_entry)?;
         self.dist.build(&lens[lits..lits + dists], DIST_BITS, |i| DISTANCES[i])
     }
@@ -362,6 +368,10 @@ fn stored(data: &[u8], at: usize, t: &mut Tables) -> bool {
         (n == !u16::from_le_bytes([h[2], h[3]])).then_some(usize::from(n))
     };
     let Some(n) = len(at).filter(|_| data[at - 1] >> 5 == 0) else { return false };
+    // Flushing leaves an empty one, which is hardly ever there by chance.
+    if n == 0 {
+        return true;
+    }
     let next = at + 4 + n;
     match data.get(next).map(|b| b & 7) {
         Some(0 | 1) => len(next + 1).is_some(),
@@ -383,6 +393,8 @@ fn decode<S: Symbol>(
 ) -> Result<Piece<S>> {
     let from = out.len();
     let most = from + S::MOST;
+    // Without this, blocks and members without output could go on to the end.
+    let far = stop.saturating_add(PIECE as u64 * 8);
     let mut member = 0;
     let mut trailers = Vec::new();
     let mut b = Bits::new(data, start);
@@ -399,7 +411,7 @@ fn decode<S: Symbol>(
             let end = match b.buf & 7 {
                 4 if at >= stop => Some(at),
                 0 if len_at * 8 - 3 >= stop && stored(data, len_at as usize, t) => Some(len_at * 8 - 3),
-                _ if size >= most => Some(at),
+                _ if size >= most || at >= far => Some(at),
                 _ => None,
             };
             if let Some(end) = end {
@@ -636,7 +648,7 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
     let first = header(data)? as u64 * 8;
     // The last piece runs to the end of the data.
     let edge = |i: usize| if i >= count { u64::MAX } else { (i * piece) as u64 * 8 };
-    let (tx, rx) = sync_channel::<Receiver<Resolved>>(ordered::threads());
+    let (tx, rx) = sync_channel::<Receiver<Resolved>>(2);
 
     std::thread::scope(|s| {
         let sender = s.spawn(move || output(rx, send));
@@ -646,8 +658,10 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
         let mut window: Arc<Vec<u8>> = Arc::default();
         let mut tables = Tables::new();
         let mut index = 0;
-        let result = ordered::run(
+        // More would only fill memory: hashing is slower than this.
+        let result = ordered::run_ahead(
             count,
+            2,
             Tables::new,
             |t, i| {
                 let start = if i == 0 { Some(first) } else { find(data, edge(i), edge(i + 1), t) };
@@ -816,6 +830,20 @@ mod tests {
             let before = find(&z, edge(i - 1), edge(i), &mut t).unwrap();
             assert_eq!(decode(&z, before, edge(i), None, &mut t, markers()).unwrap().end, found);
         }
+    }
+
+    /// Blocks without output must not make every thread read to the end.
+    #[test]
+    fn empty_blocks() {
+        let text = b"some words that come again".repeat(900);
+        // Four times a fixed block with only its end.
+        let empty = (0..4).fold(0u64, |v, i| v | 0b10 << (10 * i)).to_le_bytes()[..5].repeat(200_000);
+        let unit = [&deflate(&text, b"")[..], &empty].concat();
+        let z = member(&unit.repeat(4), &text.repeat(4));
+        assert!(ours(&z, PIECE).unwrap() == text.repeat(4));
+        let mut t = Tables::new();
+        let p = decode(&z, 80, 1000, None, &mut t, markers()).unwrap();
+        assert!(!p.last && p.end < (2 * PIECE) as u64 * 8);
     }
 
     /// Pieces stay small however much they grow, so that a few of them fit in memory.
