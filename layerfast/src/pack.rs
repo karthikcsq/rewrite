@@ -56,7 +56,9 @@ pub fn hex(d: impl AsRef<[u8]>) -> String {
 /// Sends the blob to `out` piece by piece and returns the digest of the tar.
 pub fn pack(plan: &Plan, gz: bool, mut out: impl FnMut(Vec<u8>) -> Result<()>) -> Result<String> {
     let count = plan.size.div_ceil(CHUNK as u64) as usize;
-    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    // Zeros are read and compressed faster than they are hashed, so the queue
+    // needs a limit or it holds the layer. 16 pieces are about 8 ms of hashing.
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(16);
     std::thread::scope(|s| {
         let hasher = s.spawn(move || {
             let mut h = Sha256::new();
