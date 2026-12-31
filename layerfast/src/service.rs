@@ -383,8 +383,13 @@ impl Service {
         drop(tx);
         match answers.message().await {
             Ok(_) => {}
-            // Same layer as before. Make sure it carries the label.
+            // Same layer as before. containerd does not add it to this lease, and the lease
+            // that holds it may end at any time. Then make sure it carries the label, which
+            // fails if the blob is already gone.
             Err(e) if e.code() == Code::AlreadyExists => {
+                let resource = Some(leases::Resource { id: digest.clone(), r#type: "content".into() });
+                let add = leases::AddResourceRequest { id: id.into(), resource };
+                LeasesClient::new(self.channel.clone()).add_resource(self.request(add, namespace, None)?).await?;
                 if gz {
                     let info = Info { digest: digest.clone(), labels, ..Default::default() };
                     let update_mask = Some(prost_types::FieldMask { paths: vec![format!("labels.{UNCOMPRESSED}")] });
