@@ -16,7 +16,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::mpsc;
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, watch};
 use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
 use tonic::transport::{Channel, Endpoint, Server, Uri};
 use tonic::{Code, Request, Response, Status, Streaming};
@@ -32,6 +33,10 @@ use proto::containerd::types;
 
 const UNCOMPRESSED: &str = "containerd.io/uncompressed";
 const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+
+/// How long an upload may go on after its caller has gone. Removing it takes
+/// milliseconds. If containerd hangs, the end of the lease removes it instead.
+const CLEANUP: Duration = Duration::from_secs(10);
 
 pub struct Config {
     pub socket: PathBuf,
@@ -161,6 +166,8 @@ struct Service {
     config: Config,
     channel: Channel,
     refs: AtomicU64,
+    /// Closes when the last upload is done.
+    _alive: mpsc::Sender<()>,
 }
 
 /// "Not implemented" makes containerd use its own code, so every failure here
@@ -170,12 +177,25 @@ fn decline(what: &str, why: impl std::fmt::Display) -> Status {
     Status::unimplemented(why.to_string())
 }
 
-/// Something for a request to hold, and a test for whether it still does. tonic
-/// drops the request when the caller gives up.
-fn caller() -> (Arc<()>, impl Fn() -> bool + Clone + Send + Sync + 'static) {
-    let held = Arc::new(());
-    let seen = Arc::downgrade(&held);
-    (held, move || seen.strong_count() == 0)
+/// Tells whether a request still waits. The request holds the other end, and
+/// tonic drops the request when the caller gives up.
+#[derive(Clone)]
+struct Caller(watch::Receiver<()>);
+
+impl Caller {
+    fn new() -> (watch::Sender<()>, Caller) {
+        let (held, seen) = watch::channel(());
+        (held, Caller(seen))
+    }
+
+    fn gone(&self) -> bool {
+        self.0.has_changed().is_err()
+    }
+
+    /// Returns once the caller has gone.
+    async fn left(&self) {
+        while self.0.clone().changed().await.is_ok() {}
+    }
 }
 
 fn seconds(t: Instant) -> f64 {
@@ -205,27 +225,40 @@ impl Service {
     /// The upload has a task of its own, so that it can still remove what it left
     /// in containerd when the caller has gone.
     async fn write(self: &Arc<Self>, r: DiffRequest, namespace: String) -> Result<Descriptor, Status> {
-        let (_held, gone) = caller();
+        let (_held, caller) = Caller::new();
         let service = self.clone();
         let task = tokio::spawn(async move {
             let id = format!("layerfast-{}", service.refs.fetch_add(1, Ordering::Relaxed));
-            let mut answers = None;
-            let result = service.upload(r, &namespace, &id, gone.clone(), &mut answers).await;
-            // A finished blob keeps its lease even if the caller has gone. containerd may
-            // have told another caller that the blob exists, without adding it to that
-            // caller's lease.
-            if let Err(e) = &result {
-                if gone() {
-                    eprintln!("layerfast: packing stopped: {}", e.message());
+            let work = async {
+                let mut answers = None;
+                let result = service.upload(r, &namespace, &id, caller.clone(), &mut answers).await;
+                // A finished blob keeps its lease even if the caller has gone. containerd may
+                // have told another caller that the blob exists, without adding it to that
+                // caller's lease.
+                if let Err(e) = &result {
+                    if caller.gone() {
+                        eprintln!("layerfast: packing stopped: {}", e.message());
+                    }
+                    // containerd lets go of the upload before it ends the answers. Removed any
+                    // earlier, a part of it could stay for good.
+                    if let Some(mut a) = answers {
+                        while let Ok(Some(_)) = a.message().await {}
+                    }
+                    service.discard(&namespace, &id).await?;
                 }
-                // containerd lets go of the upload before it ends the answers. Removed any
-                // earlier, a part of it could stay for good.
-                if let Some(mut a) = answers {
-                    while let Ok(Some(_)) = a.message().await {}
+                result
+            };
+            let limit = async {
+                caller.left().await;
+                tokio::time::sleep(CLEANUP).await;
+            };
+            tokio::select! {
+                result = work => result,
+                () = limit => {
+                    eprintln!("layerfast: containerd does not answer, {id} is left to its lease");
+                    Err(Status::deadline_exceeded("containerd does not answer"))
                 }
-                service.discard(&namespace, &id).await?;
             }
-            result
         });
         task.await.map_err(|e| Status::internal(e.to_string()))?
     }
@@ -244,7 +277,7 @@ impl Service {
         r: DiffRequest,
         namespace: &str,
         id: &str,
-        gone: impl Fn() -> bool + Clone + Send + Sync + 'static,
+        caller: Caller,
         answers: &mut Option<Streaming<WriteContentResponse>>,
     ) -> Result<Descriptor, Status> {
         let start = Instant::now();
@@ -268,17 +301,22 @@ impl Service {
 
         let piece = message(WriteAction::Write);
         let send = tx.clone();
-        let stop = gone.clone();
+        let (waiting, runtime) = (caller.clone(), Handle::current());
         let work = blocking(move || {
-            let plan = changes::plan(&upper, &lower, latest, &stop)?;
+            let plan = changes::plan(&upper, &lower, latest, &|| waiting.gone())?;
             let laid_out = seconds(start);
             let mut offset = 0;
             let digest = pack(&plan, gz, |data| {
-                go_on(&stop)?;
                 let n = data.len() as i64;
                 let m = WriteContentRequest { offset, data: data.into(), ..piece.clone() };
                 offset += n;
-                send.blocking_send(m).map_err(|_| Error::other("containerd stopped the upload"))
+                runtime.block_on(async {
+                    tokio::select! {
+                        biased;
+                        () = waiting.left() => Err(Error::other("the caller has gone")),
+                        sent = send.send(m) => sent.map_err(|_| Error::other("containerd stopped the upload")),
+                    }
+                })
             })?;
             Ok::<_, Error>((digest, offset, plan.size, plan.entries.len(), laid_out))
         });
@@ -300,7 +338,7 @@ impl Service {
             let a = answers.message().await?.ok_or_else(|| Status::internal("the upload ended early"))?;
             have = (a.offset, a.digest);
         }
-        go_on(&gone)?;
+        go_on(&|| caller.gone())?;
         let digest = have.1;
         let mut labels = r.labels;
         labels.insert(UNCOMPRESSED.into(), diff_id.clone());
@@ -315,8 +353,13 @@ impl Service {
         drop(tx);
         match answers.message().await {
             Ok(_) => {}
-            // Same layer as before. Make sure it carries the label.
+            // Same layer as before. containerd does not add it to this lease, and the lease
+            // that holds it may end at any time. Then make sure it carries the label, which
+            // fails if the blob is already gone.
             Err(e) if e.code() == Code::AlreadyExists => {
+                let resource = Some(leases::Resource { id: digest.clone(), r#type: "content".into() });
+                let add = leases::AddResourceRequest { id: id.into(), resource };
+                LeasesClient::new(self.channel.clone()).add_resource(self.request(add, namespace, None)?).await?;
                 if gz {
                     let info = Info { digest: digest.clone(), labels, ..Default::default() };
                     let update_mask = Some(prost_types::FieldMask { paths: vec![format!("labels.{UNCOMPRESSED}")] });
@@ -356,7 +399,7 @@ impl Service {
             return Err(Status::unimplemented("digest"));
         }
         let path = self.config.content.join("blobs/sha256").join(hash);
-        let (_held, gone) = caller();
+        let (_held, caller) = Caller::new();
         let u = blocking(move || {
             // Content store blobs are written once and then only renamed or deleted.
             let blob = Mapped::new(&File::open(&path)?)?;
@@ -366,7 +409,7 @@ impl Service {
             if blob.len() as i64 != d.size {
                 return Err(unsupported("a blob of another size"));
             }
-            unpack(&blob, format_of(&d.media_type, &blob)?, &root, &parents, whiteouts, r.sync_fs, &gone)
+            unpack(&blob, format_of(&d.media_type, &blob)?, &root, &parents, whiteouts, r.sync_fs, &|| caller.gone())
         })
         .await?;
         eprintln!("layerfast: unpacked {} to {} bytes in {:.3} s {}", d.size, u.size, seconds(start), u.digest);
@@ -434,7 +477,8 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let socket = config.socket.clone();
     // Names of uploads and leases outlive this process, so start from the clock.
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
-    let service = Service { config, channel, refs: AtomicU64::new(now) };
+    let (_alive, mut idle) = mpsc::channel(1);
+    let service = Service { config, channel, refs: AtomicU64::new(now), _alive };
     Server::builder()
         .add_service(DiffServer::new(Arc::new(service)).max_decoding_message_size(16 << 20))
         .serve_with_incoming_shutdown(UnixListenerStream::new(listener), async {
@@ -442,6 +486,9 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
         })
         .await?;
+    // Uploads whose callers have gone may still be being removed. Builds fail until the
+    // service is back, so do not wait long.
+    let _ = tokio::time::timeout(Duration::from_secs(2), idle.recv()).await;
     let _ = std::fs::remove_file(socket);
     Ok(())
 }
@@ -465,8 +512,8 @@ mod tests {
 
     #[test]
     fn stops_when_the_caller_has_gone() {
-        let (held, gone) = caller();
-        let list = || changes::plan(Path::new("src"), &[], None, &gone);
+        let (held, caller) = Caller::new();
+        let list = || changes::plan(Path::new("src"), &[], None, &|| caller.gone());
         assert!(list().is_ok());
         drop(held);
         assert!(list().is_err());
