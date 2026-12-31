@@ -28,9 +28,19 @@ impl Deflater {
     }
 
     pub fn chunk(&mut self, raw: &[u8], last: bool) -> Result<Vec<u8>> {
-        if dense::is_dense(raw) {
-            return Ok(dense::deflate(raw, last));
+        if dense::few_repeats(raw) {
+            // Short repeats do not count there, so both ways are tried on 24 KiB.
+            // Bytes below 5 bits repeat by chance, but further apart than that.
+            let part = std::array::from_fn::<_, 6, _>(|i| &raw[(raw.len() - 4096) / 5 * i..][..4096]).concat();
+            let coded = dense::deflate(&part, false).len();
+            if coded * 8 > part.len() * 5 && coded * 1000 <= self.search(&part, false)?.len() * 1005 {
+                return Ok(dense::deflate(raw, last));
+            }
         }
+        self.search(raw, last)
+    }
+
+    fn search(&mut self, raw: &[u8], last: bool) -> Result<Vec<u8>> {
         let z = &mut self.0;
         z.reset();
         let flush = if last { FlushCompress::Finish } else { FlushCompress::Full };
