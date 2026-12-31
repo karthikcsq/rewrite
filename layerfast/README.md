@@ -90,6 +90,16 @@ A build or pull still fails if the front process itself is killed while it works
 
 These use containerd's transfer service, which ignores the setting that Docker's pulls follow. The installer sends it to layerfast too. The transfer service has no second choice when a differ declines, so it must not name layerfast directly: containerd asks its own diff service, which has one. Kubernetes was not run.
 
+`ctr images pull` from a registry on the same machine, containerd 2.2.6, load 31 to 42 on 32 threads. Medians of six runs in seconds:
+
+| `ctr images pull` | containerd | layerfast |
+|---|---:|---:|
+| python:3.12 | 6.5 | 2.1 |
+| node:22 | 7.5 | 1.7 |
+| wordpress | 7.4 | 1.6 |
+
+In the same runs, `docker pull` and `docker commit` were as fast as before the front process was added.
+
 With `max_concurrent_unpacks` above 1 in containerd, layerfast unpacks several layers at once. It is not set by default, because containerd itself then gives a directory that a layer does not list the mode 0755.
 
 ### zstd and other compression settings
