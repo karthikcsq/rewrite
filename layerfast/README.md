@@ -81,7 +81,7 @@ Anything unusual is declined, the target directory is emptied, and containerd do
 - 8,970 tars of random overlayfs layers were identical, and so were the 26,910 trees unpacked from them.
 - Of 18,000 odd, hostile or damaged tars, 3,712 unpacked identically and the rest were declined with nothing left behind.
 - 189 layers from public images and test builds unpacked identically. None was declined.
-- The parallel gzip decoder is compared with zlib on random streams, whole and damaged. Outside the unit tests it gave the same answer on 96,000 of them.
+- The parallel gzip decoder is compared with zlib on random streams, whole and damaged. Outside the unit tests it gave the same answer on 220,000 of them, and on 1,008 gzip layers of public images.
 
 An image built with it was pushed, pulled and run by an unmodified Docker.
 
