@@ -368,10 +368,6 @@ fn stored(data: &[u8], at: usize, t: &mut Tables) -> bool {
         (n == !u16::from_le_bytes([h[2], h[3]])).then_some(usize::from(n))
     };
     let Some(n) = len(at).filter(|_| data[at - 1] >> 5 == 0) else { return false };
-    // Flushing leaves an empty one, which is hardly ever there by chance.
-    if n == 0 {
-        return true;
-    }
     let next = at + 4 + n;
     match data.get(next).map(|b| b & 7) {
         Some(0 | 1) => len(next + 1).is_some(),
