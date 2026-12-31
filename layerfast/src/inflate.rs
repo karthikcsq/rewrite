@@ -648,7 +648,7 @@ pub fn gunzip(data: &[u8], piece: usize, send: impl FnMut(Vec<u8>) -> Result<()>
     let first = header(data)? as u64 * 8;
     // The last piece runs to the end of the data.
     let edge = |i: usize| if i >= count { u64::MAX } else { (i * piece) as u64 * 8 };
-    let (tx, rx) = sync_channel::<Receiver<Resolved>>(2);
+    let (tx, rx) = sync_channel::<Receiver<Resolved>>(4);
 
     std::thread::scope(|s| {
         let sender = s.spawn(move || output(rx, send));
