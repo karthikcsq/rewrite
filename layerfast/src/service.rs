@@ -1,4 +1,4 @@
-//! containerd's diff service, served on a local socket.
+//! containerd's diff service, served by the worker process.
 use crate::changes::{self, go_on, unsupported};
 use crate::pack::pack;
 use crate::sys::Mapped;
@@ -11,21 +11,25 @@ use leases::leases_client::LeasesClient;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Error, Result as IoResult};
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream as StdStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::net::UnixStream;
 use tokio::runtime::Handle;
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{mpsc, watch};
-use tokio_stream::wrappers::{ReceiverStream, UnixListenerStream};
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::{Channel, Endpoint, Server, Uri};
 use tonic::{Code, Request, Response, Status, Streaming};
 use types::{Descriptor, Mount};
 
 #[allow(clippy::all)]
 #[allow(dead_code)]
-mod proto {
+pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/proto.rs"));
 }
 use proto::containerd::services::{content::v1 as content, diff::v1 as diff, leases::v1 as leases};
@@ -63,7 +67,7 @@ fn overlay(m: &Mount) -> IoResult<Overlay> {
             }
             o.lower = l.split(':').map(PathBuf::from).collect();
         } else if !opt.starts_with("workdir=")
-            && !matches!(&**opt, "index=off" | "userxattr" | "volatile" | "redirect_dir=off")
+            && !matches!(&**opt, "rw" | "index=off" | "userxattr" | "volatile" | "redirect_dir=off")
         {
             return Err(unsupported(format!("overlay option {opt}")));
         }
@@ -93,6 +97,19 @@ fn changed(left: &[Mount], right: &[Mount]) -> IoResult<(PathBuf, Vec<PathBuf>)>
     match all.split_first() {
         Some((top, rest)) if rest == below => Ok((top.clone(), below)),
         _ => Err(unsupported("snapshots more than one layer apart")),
+    }
+}
+
+/// Where a layer is unpacked to, and the layers below it.
+pub fn target(mounts: &[Mount]) -> IoResult<(PathBuf, Vec<PathBuf>, Whiteouts)> {
+    let [m] = mounts else { return Err(unsupported("more than one mount")) };
+    match m.r#type.as_str() {
+        "bind" if m.options.iter().any(|o| o == "rw") => Ok((PathBuf::from(&m.source), Vec::new(), Whiteouts::None)),
+        "overlay" => {
+            let o = overlay(m)?;
+            Ok((o.upper.ok_or_else(|| unsupported("a read-only target"))?, o.lower, Whiteouts::Overlay))
+        }
+        t => Err(unsupported(format!("mount type {t}"))),
     }
 }
 
@@ -159,7 +176,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> IoResult<T> + Send + 's
         collect();
         r
     });
-    Ok(r.await.map_err(|e| Status::internal(e.to_string()))??)
+    match r.await {
+        Ok(r) => Ok(r?),
+        // What it left on the disk is unknown. The front cleans up once this process has ended.
+        Err(_) => std::process::abort(),
+    }
 }
 
 struct Service {
@@ -172,7 +193,7 @@ struct Service {
 
 /// "Not implemented" makes containerd use its own code, so every failure here
 /// costs time and not correctness.
-fn decline(what: &str, why: impl std::fmt::Display) -> Status {
+pub fn decline(what: &str, why: impl std::fmt::Display) -> Status {
     eprintln!("layerfast: {what} left to containerd: {why}");
     Status::unimplemented(why.to_string())
 }
@@ -384,16 +405,7 @@ impl Service {
             return Err(Status::unimplemented("an encrypted layer"));
         }
         let d = r.diff.ok_or_else(|| Status::unimplemented("no layer given"))?;
-        let [m] = &r.mounts[..] else { return Err(Status::unimplemented("more than one mount")) };
-        let (root, parents, whiteouts) = match m.r#type.as_str() {
-            "bind" if m.options.iter().any(|o| o == "rw") => (PathBuf::from(&m.source), Vec::new(), Whiteouts::None),
-            "overlay" => {
-                let o = overlay(m)?;
-                let upper = o.upper.ok_or_else(|| unsupported("a read-only target"))?;
-                (upper, o.lower, Whiteouts::Overlay)
-            }
-            t => return Err(Status::unimplemented(format!("mount type {t}"))),
-        };
+        let (root, parents, whiteouts) = target(&r.mounts)?;
         let (algorithm, hash) = d.digest.split_once(':').ok_or_else(|| Status::unimplemented("digest"))?;
         if algorithm != "sha256" || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(Status::unimplemented("digest"));
@@ -458,38 +470,37 @@ fn rfc3339(secs: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest / 60 % 60, rest % 60)
 }
 
-pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+/// Serves the one connection on standard input, until the front says to stop.
+pub async fn work(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    unsafe {
+        libc::prctl(libc::PR_SET_NAME, c"layerfast-work".as_ptr());
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
+    // The front survives when memory runs out, and containerd takes over.
+    let _ = std::fs::write("/proc/self/oom_score_adj", "500");
+    let mut term = signal(SignalKind::terminate())?;
+    let stream = StdStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    stream.set_nonblocking(true)?;
+    let stream = UnixStream::from_std(stream)?;
     let target = config.containerd.clone();
     let channel = Endpoint::from_static("http://containerd")
         .initial_stream_window_size(1 << 24)
         .initial_connection_window_size(1 << 24)
         .connect_with_connector_lazy(tower::service_fn(move |_: Uri| {
             let target = target.clone();
-            async move { tokio::net::UnixStream::connect(target).await.map(hyper_util::rt::TokioIo::new) }
+            async move { UnixStream::connect(target).await.map(hyper_util::rt::TokioIo::new) }
         }));
-    if let Some(dir) = config.socket.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let _ = std::fs::remove_file(&config.socket);
-    let listener = tokio::net::UnixListener::bind(&config.socket)?;
-    std::fs::set_permissions(&config.socket, std::fs::Permissions::from_mode(0o600))?;
-    eprintln!("layerfast: listening on {}", config.socket.display());
-    let socket = config.socket.clone();
     // Names of uploads and leases outlive this process, so start from the clock.
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
     let (_alive, mut idle) = mpsc::channel(1);
     let service = Service { config, channel, refs: AtomicU64::new(now), _alive };
+    let incoming = tokio_stream::once(Ok::<_, Error>(stream)).chain(tokio_stream::pending());
     Server::builder()
         .add_service(DiffServer::new(Arc::new(service)).max_decoding_message_size(16 << 20))
-        .serve_with_incoming_shutdown(UnixListenerStream::new(listener), async {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
-        })
+        .serve_with_incoming_shutdown(incoming, async move { _ = term.recv().await })
         .await?;
-    // Uploads whose callers have gone may still be being removed. Builds fail until the
-    // service is back, so do not wait long.
+    // Uploads whose callers have gone may still be being removed.
     let _ = tokio::time::timeout(Duration::from_secs(2), idle.recv()).await;
-    let _ = std::fs::remove_file(socket);
     Ok(())
 }
 
@@ -531,5 +542,15 @@ mod tests {
         assert!(changed(&[one], &[run]).is_err());
         assert!(changed(&[], &[two]).is_err());
         assert!(overlay(&mount("overlay", "overlay", &["metacopy=on"])).is_err());
+    }
+
+    #[test]
+    fn finds_the_target() {
+        // With several layers at once containerd gives the directory alone, as an overlay.
+        let (root, parents, w) = target(&[mount("overlay", "overlay", &["rw", "upperdir=/3"])]).unwrap();
+        assert!(root == Path::new("/3") && parents.is_empty() && w == Whiteouts::Overlay);
+        assert!(target(&[mount("bind", "/1", &["rw", "rbind"])]).is_ok());
+        assert!(target(&[mount("bind", "/1", &["ro", "rbind"])]).is_err());
+        assert!(target(&[mount("overlay", "overlay", &["lowerdir=/2:/1"])]).is_err());
     }
 }

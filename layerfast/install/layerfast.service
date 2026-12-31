@@ -1,7 +1,8 @@
 [Unit]
 Description=Fast image layers for containerd and Docker
+Requires=layerfast.socket
+After=layerfast.socket
 Before=containerd.service
-# Never give up restarting: builds and pulls need this service.
 StartLimitIntervalSec=0
 
 [Service]
@@ -9,6 +10,11 @@ ExecStart=/usr/local/bin/layerfast serve
 Restart=always
 RestartSec=100ms
 LimitNOFILE=1048576
+# Only the front process is told to stop. It finishes its requests and ends the worker.
+KillMode=mixed
+# When memory runs out the worker is killed first, and containerd does the layer.
+OOMPolicy=continue
+OOMScoreAdjust=-900
 
 [Install]
 WantedBy=multi-user.target

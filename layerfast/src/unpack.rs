@@ -28,7 +28,7 @@ pub enum Format {
 }
 
 /// How whiteouts are stored.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Whiteouts {
     /// As overlayfs reads them.
     Overlay,
@@ -591,7 +591,7 @@ fn extract(
 }
 
 /// Empties a directory again after a failed attempt.
-fn wipe(root: &Path) -> Result<()> {
+pub fn wipe(root: &Path) -> Result<()> {
     for e in std::fs::read_dir(root)? {
         let e = e?;
         if e.file_type()?.is_dir() {

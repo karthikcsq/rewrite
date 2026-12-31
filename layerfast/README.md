@@ -2,7 +2,7 @@
 
 Rust service that packs and unpacks image layers for [containerd](https://github.com/containerd/containerd) and Docker. It takes over the "exporting layers" and "unpacking" steps of `docker build`, and the extraction in `docker pull`. Docker and containerd stay as they are.
 
-Status: working prototype, December 2026. Linux only. Tested in throwaway Docker daemons, and installed on one Ubuntu machine since December 26, 2026. Start with `src/service.rs`.
+Status: working prototype, December 2026. Linux only. Tested in throwaway Docker daemons, and installed on one Ubuntu machine since December 26, 2026. Start with `src/service.rs`, and `src/front.rs` for what happens when it fails.
 
 ## Speed
 
@@ -17,7 +17,7 @@ Docker 29.7.1 with containerd image store, overlayfs on ext4, Ryzen AI Max+ 395 
 
 **If you want most of this without installing anything, use the zstd setting.** Its layers are also 4% smaller than gzip. layerfast keeps gzip and adds 0.1% to the size.
 
-**Do not combine the zstd setting with step 3 of the install.** A one-line zstd layer on python:3.12 then takes 1.2 s to export instead of 0.07 s. See [zstd and other settings](#zstd-and-other-compression-settings).
+**Do not combine the zstd setting with `--builds`.** A one-line zstd layer on python:3.12 then takes 1.2 s to export instead of 0.07 s. See [zstd and other settings](#zstd-and-other-compression-settings).
 
 Whole pulls from a registry on the same machine, five runs each. Times varied by up to 4x between runs, because the disk was still writing the image before:
 
@@ -32,7 +32,7 @@ With 4 cores pulls were 1.6x to 2.1x faster. A 6 GB PyTorch layer unpacks in 3.5
 
 `docker commit` of a container with a one-line change went from 1.40 s to 0.06 s on python:3.12, and from 7.6 s to 0.05 s on a base with 200,000 more files. containerd compares the whole image with the container, while layerfast reads only what changed. With 40,000 changed files it was 7.8x faster, and 3.2x with 2 cores. On alpine there was no difference. Medians of five runs.
 
-What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. Exports with `compression=zstd`, `compression=estargz` or a `compression-level` never reach layerfast, and step 3 of the install makes them slower. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
+What does not get faster: the `RUN` steps themselves, layers of a few files, downloads slower than about 100 MB/s, and starting containers. Exports with `compression=zstd`, `compression=estargz` or a `compression-level` never reach layerfast, and `--builds` makes them slower. zstd layers unpack on one thread. Docker installs that still use the older `overlay2` store do not compress layers on export, so they have no such delay.
 
 It used up to 1 GB of memory while unpacking the PyTorch layer. Idle after work it held 10 to 50 MB in tests with 4 and 32 threads.
 
@@ -58,35 +58,54 @@ Pull times varied widely: node:22 took Docker between 6 and 37 s. The idle-machi
 
 ## Install
 
-1. `cargo build --release`, copy the binary to `/usr/local/bin`, and enable `install/layerfast.service`.
-2. Merge `install/containerd.toml` into `/etc/containerd/config.toml`.
-3. Only if your builds export gzip without a level (Docker's default) or uncompressed layers: copy `install/docker.conf` to `/etc/systemd/system/docker.service.d/layerfast.conf`. **Skip this step if you set `compression=zstd`, `compression=estargz` or `compression-level`.**
-4. Restart containerd and Docker. Running containers stop unless live restore is on.
+It needs systemd and containerd 2.x, and for Docker the containerd image store. The `docker` job of the [layerfast workflow](../.github/workflows/layerfast.yml) builds a package for x86-64 and ARM, or build it here:
 
-To keep containers running, set `"live-restore": true` in `/etc/docker/daemon.json`, run `systemctl reload docker`, then stop Docker, restart containerd and start Docker. To turn it off again, set it to `false` and reload. Removing the line does not turn it off until Docker restarts. On the first install 23 containers kept running this way.
+```sh
+cargo build --release
+sudo install/install.sh --restart            # pulls, docker commit, ctr and Kubernetes
+sudo install/install.sh --restart --builds   # the same and docker build
+```
 
-When a build or pull is cancelled, layerfast stops at once and removes its unfinished upload from containerd.
+**Leave `--builds` out if you set `compression=zstd`, `compression=estargz` or `compression-level`.** It installs `docker.conf`, which makes those exports slower.
 
-`journalctl -u layerfast` shows a line per layer. To undo, remove the three files' changes and restart.
+`--restart` restarts containerd and Docker, and **running containers stop unless live restore is on**. To keep them, set `"live-restore": true` in `/etc/docker/daemon.json` and run `systemctl reload docker` first. To turn it off again, set it to `false` and reload. Removing the line does not turn it off until Docker restarts. On the first install 23 containers kept running this way.
 
-**If the service is not running, builds and pulls fail** until it is back. containerd tries its own code only when layerfast answers that it declines. The unit restarts it at once, which was checked by killing it.
+The script adds `/etc/containerd/conf.d/layerfast.toml`, checks that containerd accepts it, and takes it back if not. If you already set the diff or transfer service yourself, it stops and asks you to merge `install/containerd.toml` by hand. Run it again with a new binary to update. That restarts only layerfast. `install.sh --uninstall --restart` removes everything.
 
-Step 3 sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls and `docker commit` do not need it.
+`journalctl -u layerfast` shows a line per layer.
+
+`docker.conf` sets `BUILDKIT_DEBUG_FORCE_OVERLAY_DIFF=false`. BuildKit normally writes layers itself, and this debug variable makes it ask containerd. A later release could drop it. Pulls and `docker commit` do not need it.
+
+### When something breaks
+
+Containerd talks to a small front process, and a second process does the layers. If that worker crashes, is killed or runs out of memory, the front empties the half-written directory and tells containerd to do the layer itself. The build or pull then takes longer, but works.
+
+systemd holds the socket, so requests wait while the front restarts. On a planned restart it finishes its requests first and leaves new ones to containerd. When a build or pull is cancelled, layerfast stops at once and removes its unfinished upload.
+
+`tests/docker.py` kills the worker during loads, builds and commits, restarts the service during loads, and limits its memory to 40 MB. Nothing failed, and files and layer IDs stayed the same.
+
+A build or pull still fails if the front process itself is killed while it works on a layer, or if the socket unit is stopped by hand. A worker that hangs without ending is not noticed.
+
+### ctr and Kubernetes
+
+These use containerd's transfer service, which ignores the setting that Docker's pulls follow. The installer sends it to layerfast too. The transfer service has no second choice when a differ declines, so it must not name layerfast directly: containerd asks its own diff service, which has one. Kubernetes was not run.
+
+With `max_concurrent_unpacks` above 1 in containerd, layerfast unpacks several layers at once. It is not set by default, because containerd itself then gives a directory that a layer does not list the mode 0755.
 
 ### zstd and other compression settings
 
-BuildKit never asks containerd for zstd, estargz or gzip with a `compression-level`. With step 3 it makes those layers itself, but by comparing the whole base image with the new one, for every new layer. The variable covers all formats at once, so choose by what you export. Export and unpack, medians in seconds:
+BuildKit never asks containerd for zstd, estargz or gzip with a `compression-level`. With `--builds` it makes those layers itself, but by comparing the whole base image with the new one, for every new layer. The variable covers all formats at once, so choose by what you export. Export and unpack, medians in seconds:
 
-| New layer | Plain Docker | layerfast with step 3 | layerfast without step 3 |
+| New layer | Plain Docker | layerfast with `--builds` | layerfast without |
 |---|---:|---:|---:|
 | 40,000 files (159 MB), gzip | 6.9 | **1.4** | 6.2 |
 | 40,000 files (159 MB), zstd | 2.0 | 6.3 | **1.5** |
 | One line on python:3.12, zstd | 0.07 | 1.18 | not run |
 | One line on a base with 200,000 more files, zstd | 0.07 | 6.7 | not run |
 
-- **You export zstd, estargz or a set level:** skip step 3. Pulls, unpacking and `docker commit` stay fast, and exports run at BuildKit's own speed.
-- **You export plain gzip:** use step 3. Without it these exports lose their gain.
-- **You do both:** skip step 3 and use zstd for the large layers, or keep it and accept the slow zstd exports. [buildkit-zstd](../buildkit-zstd) is a small BuildKit patch that removes the choice.
+- **You export zstd, estargz or a set level:** leave out `--builds`. Pulls, unpacking and `docker commit` stay fast, and exports run at BuildKit's own speed.
+- **You export plain gzip:** use `--builds`. Without it these exports lose their gain.
+- **You do both:** leave out `--builds` and use zstd for the large layers, or keep it and accept the slow zstd exports. [buildkit-zstd](../buildkit-zstd) is a small BuildKit patch that removes the choice.
 
 ## Same results
 

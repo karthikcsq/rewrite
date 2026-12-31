@@ -2,6 +2,7 @@
 mod changes;
 mod dense;
 mod entry;
+mod front;
 mod gzip;
 mod header;
 mod inflate;
@@ -16,6 +17,7 @@ use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
+use tokio::runtime::Builder;
 use unpack::{Format, Whiteouts};
 
 #[global_allocator]
@@ -46,16 +48,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let flag = |name: &str| args.iter().any(|a| a == name);
     let paths: Vec<PathBuf> = args.iter().skip(1).filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
     match args.first().map(String::as_str) {
-        Some("serve") => {
+        Some(mode @ ("serve" | "work")) => {
             let config = service::Config {
                 socket: option("--socket", "/run/layerfast/layerfast.sock"),
                 containerd: option("--containerd", "/run/containerd/containerd.sock"),
                 content: option("--content", "/var/lib/containerd/io.containerd.content.v1.content"),
             };
+            if mode == "serve" {
+                return Builder::new_current_thread().enable_all().build()?.block_on(front::serve(config));
+            }
             // The async side only passes messages on. Every thread here keeps freed memory, so have few.
-            let mut runtime = tokio::runtime::Builder::new_multi_thread();
+            let mut runtime = Builder::new_multi_thread();
             runtime.worker_threads(2).enable_all().on_thread_park(service::parked);
-            runtime.build()?.block_on(service::serve(config))
+            runtime.build()?.block_on(service::work(config))
         }
         Some("diff") if !paths.is_empty() => {
             let plan = changes::plan(&paths[0], &paths[1..], None, &|| false)?;

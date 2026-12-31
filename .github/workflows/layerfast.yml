@@ -1,6 +1,8 @@
 name: layerfast
 on:
   workflow_dispatch:
+  pull_request:
+    paths: [layerfast/**, .github/workflows/layerfast.yml]
 permissions:
   contents: read
 jobs:
@@ -26,3 +28,47 @@ jobs:
       - run: cargo build --release
       - run: cd tests/reference && go build -o ../../target/reference .
       - run: sudo python3 tests/same.py target/release/layerfast target/reference /mnt/layers 300
+
+  # Installs the package on a real machine and breaks it while Docker works.
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      NAME: layerfast-linux-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the package
+        working-directory: layerfast
+        run: |
+          RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --target ${{ matrix.arch }}-unknown-linux-gnu
+          mkdir "$NAME"
+          cp target/${{ matrix.arch }}-unknown-linux-gnu/release/layerfast install/* README.md "$NAME"
+          tar czf "$NAME.tar.gz" "$NAME"
+      - name: Install Docker's current packages, with the containerd image store
+        run: |
+          curl -fsSL https://get.docker.com | sudo sh
+          echo '{"features": {"containerd-snapshotter": true}}' | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker version && containerd --version && docker info -f '{{.DriverStatus}}'
+      - run: sudo layerfast/$NAME/install.sh --builds --restart
+      - run: sudo python3 layerfast/tests/docker.py 10
+      - name: Update in place
+        run: sudo layerfast/$NAME/install.sh && docker run --rm alpine:3.22 true
+      - if: always()
+        run: sudo journalctl -u layerfast -o cat | tail -100
+      - name: Uninstall
+        run: |
+          sudo layerfast/$NAME/install.sh --uninstall --restart
+          docker run --rm alpine:3.22 true
+          ! grep -rq layerfast /etc/containerd /etc/systemd/system
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: layerfast/${{ env.NAME }}.tar.gz
