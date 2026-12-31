@@ -12,7 +12,7 @@ Compressing 40 layers of about 525 MB at once on 32 threads:
 
 "exporting layers" for one 533 MB layer goes from 9.5s to 1.3s on 16 threads, and from 10.3s to 2.1s on 4. Layers are 0.8% larger.
 
-It is about 270 lines on top of the already vendored `klauspost/compress/flate`, behind a new compatibility version. Goldens for 10, 20 and 30 are unchanged.
+[The patch](https://github.com/karthikcsq/rewrite/tree/0ac7e74ecee1a322343ae8ba91ffecab9fe597b7/buildkit-gzip) is about 270 lines on top of the already vendored `klauspost/compress/flate`, behind a new compatibility version. Goldens for 10, 20 and 30 are unchanged.
 
 Two questions before I open a PR:
 

@@ -2,7 +2,7 @@
 
 Patch for [moby/buildkit](https://github.com/moby/buildkit) that compresses image layers on all cores. It brings most of what [layerfast](../layerfast) does for `docker build` into Docker's own builder, with no extra service.
 
-Status: working patch, not posted, December 30, 2026. Next: read the patch, then post [comment.md](comment.md) on [issue 6841](https://github.com/moby/buildkit/issues/6841).
+Status: working patch, December 30, 2026. [Proposed on issue 6841](https://github.com/moby/buildkit/issues/6841#issuecomment-8266967074) on December 31. Next: wait for the maintainers' answer before opening a PR.
 
 Applies to commit `7cbc3e4490e7c2af6ec2d98ed549790687fa11fa`:
 
@@ -56,4 +56,4 @@ Not tested: ARM, Windows, and the patch inside dockerd.
 - A new release of `klauspost/compress` can change the output. The stored digests for version 40 would catch it. BuildKit already takes that risk for zstd.
 - Layers in the build cache are not compressed again, so asking for version 30 after building with 40 gives the new digests unless the cache is skipped.
 - Whether the version should be called 40, and whether the limiter belongs in `klauspost/pgzip` instead.
-- wschoi89 offered in the issue to write a PR. Ask before opening one.
+- wschoi89 offered in the issue to write a PR. The comment asks about it.
