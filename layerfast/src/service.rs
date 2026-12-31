@@ -1,6 +1,7 @@
 //! containerd's diff service, served on a local socket.
 use crate::changes::{self, go_on, unsupported};
 use crate::pack::pack;
+use crate::sys::Mapped;
 use crate::unpack::{Format, Whiteouts, unpack};
 use content::content_client::ContentClient;
 use content::{AbortRequest, Info, UpdateRequest, WriteAction, WriteContentRequest, WriteContentResponse};
@@ -8,9 +9,10 @@ use diff::diff_server::{Diff, DiffServer};
 use diff::{ApplyRequest, ApplyResponse, DiffRequest, DiffResponse};
 use leases::leases_client::LeasesClient;
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Error, Result as IoResult};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -153,38 +155,6 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> IoResult<T> + Send + 's
         r
     });
     Ok(r.await.map_err(|e| Status::internal(e.to_string()))??)
-}
-
-/// A file mapped into memory.
-struct Mapped(*const u8, usize);
-unsafe impl Send for Mapped {}
-unsafe impl Sync for Mapped {}
-
-impl Mapped {
-    fn open(p: &Path) -> IoResult<Mapped> {
-        use std::os::fd::AsRawFd;
-        let f = std::fs::File::open(p)?;
-        let len = f.metadata()?.len() as usize;
-        if len == 0 {
-            return Err(unsupported("an empty blob"));
-        }
-        let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, f.as_raw_fd(), 0) };
-        if at == libc::MAP_FAILED { Err(Error::last_os_error()) } else { Ok(Mapped(at.cast(), len)) }
-    }
-}
-
-impl std::ops::Deref for Mapped {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        // Content store blobs are written once and then only renamed or deleted.
-        unsafe { std::slice::from_raw_parts(self.0, self.1) }
-    }
-}
-
-impl Drop for Mapped {
-    fn drop(&mut self) {
-        unsafe { libc::munmap(self.0.cast_mut().cast(), self.1) };
-    }
 }
 
 struct Service {
@@ -388,7 +358,11 @@ impl Service {
         let path = self.config.content.join("blobs/sha256").join(hash);
         let (_held, gone) = caller();
         let u = blocking(move || {
-            let blob = Mapped::open(&path)?;
+            // Content store blobs are written once and then only renamed or deleted.
+            let blob = Mapped::new(&File::open(&path)?)?;
+            if blob.is_empty() {
+                return Err(unsupported("an empty blob"));
+            }
             if blob.len() as i64 != d.size {
                 return Err(unsupported("a blob of another size"));
             }
@@ -475,6 +449,7 @@ pub async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn mount(kind: &str, source: &str, options: &[&str]) -> Mount {
         let options = options.iter().map(|o| o.to_string()).collect();

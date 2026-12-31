@@ -12,7 +12,9 @@ mod sys;
 mod unpack;
 
 use std::error::Error;
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::Write;
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use unpack::{Format, Whiteouts};
 
@@ -63,9 +65,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         Some("apply") if !paths.is_empty() => {
-            let mut blob = Vec::new();
-            std::io::stdin().read_to_end(&mut blob)?;
-            let format = match blob.as_slice() {
+            let blob = sys::slurp(&mut File::from(std::io::stdin().as_fd().try_clone_to_owned()?))?;
+            let format = match &blob[..] {
                 [0x1f, 0x8b, ..] => Format::Gzip,
                 [0x28, 0xb5, 0x2f, 0xfd, ..] => Format::Zstd,
                 _ => Format::Plain,
