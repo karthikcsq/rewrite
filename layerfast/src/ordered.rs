@@ -23,10 +23,21 @@ pub fn run<S, T: Send>(
     count: usize,
     init: impl Fn() -> S + Sync,
     job: impl Fn(&mut S, usize) -> Result<T> + Sync,
+    take: impl FnMut(T) -> Result<()>,
+) -> Result<()> {
+    run_ahead(count, threads().min(count), init, job, take)
+}
+
+/// Like `run`, with at most `ahead` results waiting while every thread works.
+pub fn run_ahead<S, T: Send>(
+    count: usize,
+    ahead: usize,
+    init: impl Fn() -> S + Sync,
+    job: impl Fn(&mut S, usize) -> Result<T> + Sync,
     mut take: impl FnMut(T) -> Result<()>,
 ) -> Result<()> {
     let workers = threads().min(count);
-    let window = workers * 2;
+    let window = workers + ahead;
     let state = Mutex::new(State { next: 0, done: 0, stop: false });
     let ready = Condvar::new();
     let (tx, rx) = mpsc::channel::<(usize, Result<T>)>();
@@ -73,7 +84,9 @@ pub fn run<S, T: Send>(
                     }
                 };
             };
-            if let Err(e) = item.and_then(&mut take) {
+            // Leaving by a panic would not wake the workers, and the scope waits for them.
+            let taken = catch_unwind(AssertUnwindSafe(|| item.and_then(&mut take)));
+            if let Err(e) = taken.unwrap_or_else(|_| Err(Error::other("taking a result panicked"))) {
                 result = Err(e);
                 break;
             }
