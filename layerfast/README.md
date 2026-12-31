@@ -36,6 +36,24 @@ What does not get faster: the `RUN` steps themselves, layers of a few files, dow
 
 It used up to 1 GB of memory while unpacking the PyTorch layer. Idle after work it held 10 to 50 MB in tests with 4 and 32 threads.
 
+### On a busy machine
+
+Run on December 31, 2026 with all changes up to #10, while other work kept the load near 55 on 32 threads. Both sides ran in throwaway Docker daemons, taking turns. Medians of five runs in seconds. Builds count export and unpack only, and pulls come from a registry on the same machine.
+
+| | Docker | layerfast | Speedup |
+|---|---:|---:|---:|
+| Build, `node_modules` layer | 27.9 | 2.1 | 13.3x |
+| Build, Python layer | 25.6 | 2.4 | 10.7x |
+| Build, model weights | 32.7 | 3.8 | 8.6x |
+| Build, one line | 0.4 | 0.4 | none |
+| Pull, golang:1.25 | 22.7 | 2.2 | 10.5x |
+| Pull, node:22 | 27.9 | 2.8 | 10x |
+| Pull, Python packages image | 16.8 | 2.1 | 8.1x |
+| Pull, `node_modules` image | 11.0 | 1.6 | 7x |
+| `docker commit`, one line on golang:1.25 | 2.5 | 1.3 | 1.9x |
+
+Pull times varied widely: node:22 took Docker between 6 and 37 s. The idle-machine numbers above are the better guide for a quiet server. Layer IDs of the three large builds and files of the four pulled images were the same on both sides. The version from before #1 to #10 scored about the same, since those changes were mostly about memory, CPU use and cancelled builds.
+
 `bench/builds.py` repeats the build comparison with a slightly smaller Python layer.
 
 ## Install
