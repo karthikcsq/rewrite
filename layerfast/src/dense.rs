@@ -3,61 +3,79 @@
 //! Level 6 spends about 15 ms on each MiB looking for repeats, and here finds
 //! none. Coding each byte by how common it is, or storing it, gives the same
 //! size. Only integers decide, so every machine writes the same blob.
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
-/// The most a stored block can hold.
-const BLOCK: usize = 65535;
+/// Bytes that share a code. About what zlib uses, so the codes follow changes in
+/// the data as well as its do, and block starts are as easy to find.
+const BLOCK: usize = 16384;
 /// Four codes and 7 waiting bits fit 64 bits.
 const LONGEST: u8 = 14;
 const END: usize = 256;
 
-/// Whether at most 1% of the data repeats something in the 32 KiB before it.
-/// One string of 4 bytes is looked up per 64: the one with the highest hash, so
-/// that two copies tend to pick the same one. Other data shows its repeats
-/// early, so this costs it about 0.1% of the time deflate takes. A layer made
-/// to fool this gets a blob of up to its own size, which still unpacks right.
-pub fn is_dense(raw: &[u8]) -> bool {
-    const STEP: usize = 64;
-    if raw.len() < BLOCK {
+/// Whether fewer than 1 in 125 strings of 8 bytes occur twice. One is looked up
+/// per 16 bytes: the one whose first two bytes score highest, so that two copies
+/// tend to pick the same one. Other data shows its repeats early and leaves.
+pub fn few_repeats(raw: &[u8]) -> bool {
+    const STEP: usize = 16;
+    if raw.len() < 65536 {
         return false;
     }
-    let string = |i: usize| u32::from_le_bytes(raw[i..i + 4].try_into().unwrap());
-    let mut seen = [0u32; 1024];
-    let mut left = raw.len() / STEP / 100;
-    for start in (0..raw.len() - STEP - 3).step_by(STEP) {
-        let strings = raw[start..start + STEP + 3].windows(4).zip(0u32..);
-        let hash = |s: &[u8]| (!u32::from_le_bytes(s.try_into().unwrap())).wrapping_mul(0x9e37_79b1);
-        let best = strings.map(|(s, i)| hash(s) & !63 | i).max().unwrap();
-        let at = start + (best & 63) as usize;
-        let before = std::mem::replace(&mut seen[(best >> 14) as usize % 1024], at as u32) as usize;
-        if at - before <= 32768 && string(at) == string(before) {
-            if left == 0 {
+    let mut seen = [0u64; 1 << 14];
+    let mut repeats = 0;
+    let most = raw.len() / 2000;
+    for (i, start) in (0..raw.len() - STEP - 7).step_by(STEP).enumerate() {
+        let (one, two) = (&raw[start..start + STEP], &raw[start + 1..start + STEP + 1]);
+        let mut best = 0;
+        for i in 0..STEP {
+            let score = u16::from_le_bytes([one[i], two[i]]).wrapping_mul(0x9e37);
+            best = best.max(score & !15 | i as u16);
+        }
+        let at = start + usize::from(best & 15);
+        let string = u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
+        let slot = (string.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 44) as usize;
+        let bit = 1 << (slot % 64);
+        if seen[slot / 64] & bit != 0 {
+            repeats += 1;
+            // Different strings share one of the 2^20 slots this often.
+            if repeats > most + ((i * i) >> 21) {
                 return false;
             }
-            left -= 1;
         }
+        seen[slot / 64] |= bit;
     }
     true
 }
 
-/// Huffman code lengths, none above `LONGEST`.
-fn lengths(mut counts: [u32; 257]) -> [u8; 257] {
+/// Huffman code lengths, none above `longest`.
+fn lengths<const N: usize>(mut counts: [u32; N], longest: u8) -> [u8; N] {
     loop {
-        let mut heap: BinaryHeap<_> = (0..257).filter(|i| counts[*i] > 0).map(|i| Reverse((counts[i], i))).collect();
-        let mut parent = [0; 513];
-        let mut root = 256;
-        while let (Some(Reverse(a)), Some(Reverse(b))) = (heap.pop(), heap.pop()) {
-            root += 1;
-            (parent[a.1], parent[b.1]) = (root, root);
-            heap.push(Reverse((a.0 + b.0, root)));
+        // Leaves in order, then the nodes above them, which come in order too.
+        let mut leaves = [0; N];
+        let mut n = 0;
+        for (i, c) in counts.iter().enumerate().filter(|(_, c)| **c > 0) {
+            leaves[n] = c << 9 | i as u32;
+            n += 1;
         }
-        let mut depth = [0; 513];
-        for i in (0..root).rev().filter(|i| parent[*i] > 0) {
+        leaves[..n].sort_unstable();
+        let mut weight = [0; 1024];
+        weight.iter_mut().zip(&leaves[..n]).for_each(|(w, l)| *w = l >> 9);
+        let mut parent = [0; 1024];
+        let (mut leaf, mut node) = (0, n);
+        for new in n..2 * n - 1 {
+            for _ in 0..2 {
+                let next =
+                    if leaf < n && (node == new || weight[leaf] <= weight[node]) { &mut leaf } else { &mut node };
+                parent[*next] = new;
+                weight[new] += weight[*next];
+                *next += 1;
+            }
+        }
+        let mut depth = [0; 1024];
+        for i in (0..2 * n - 2).rev() {
             depth[i] = depth[parent[i]] + 1;
         }
-        let lens: [u8; 257] = depth[..257].try_into().unwrap();
-        if lens.iter().all(|l| *l <= LONGEST) {
+        if depth[..n].iter().all(|d| *d <= longest) {
+            let mut lens = [0; N];
+            leaves[..n].iter().zip(depth).for_each(|(l, d)| lens[(l & 511) as usize] = d);
             return lens;
         }
         // Flatter counts give shorter codes.
@@ -65,18 +83,21 @@ fn lengths(mut counts: [u32; 257]) -> [u8; 257] {
     }
 }
 
-/// The code of each symbol, first bit lowest.
-fn codes(lens: &[u8; 257]) -> [u64; 257] {
-    let mut codes = [0; 257];
-    let mut next = 0u32;
-    for l in 1..=LONGEST {
-        next <<= 1;
-        for i in (0..257).filter(|i| lens[*i] == l) {
-            codes[i] = u64::from(next.reverse_bits() >> (32 - l));
-            next += 1;
-        }
-    }
-    codes
+/// The code of each symbol, first bit lowest, and its length.
+fn codes<const N: usize>(lens: &[u8; N]) -> [(u16, u8); N] {
+    let mut next = [0u16; 16];
+    lens.iter().filter(|l| **l > 0).for_each(|l| next[usize::from(*l) + 1] += 1);
+    (1..16).for_each(|l| next[l] = (next[l] + next[l - 1]) << 1);
+    lens.map(|l| {
+        let code = next[usize::from(l)];
+        next[usize::from(l)] += 1;
+        if l == 0 { (0, 0) } else { (code.reverse_bits() >> (16 - l), l) }
+    })
+}
+
+/// Bits all symbols take together.
+fn size<const N: usize>(counts: &[u32; N], lens: &[u8; N]) -> usize {
+    counts.iter().zip(lens).map(|(c, l)| *c as usize * usize::from(*l)).sum()
 }
 
 struct Bits {
@@ -88,8 +109,8 @@ struct Bits {
 
 impl Bits {
     #[inline(always)]
-    fn put(&mut self, bits: u64, n: u8) {
-        self.buf |= bits << self.have;
+    fn put(&mut self, (bits, n): (u16, u8)) {
+        self.buf |= u64::from(bits) << self.have;
         self.have += u32::from(n);
     }
 
@@ -109,38 +130,51 @@ impl Bits {
     }
 
     fn stored(&mut self, raw: &[u8]) {
-        self.put(0, 3);
+        self.put((0, 3));
         self.align();
         let len = raw.len() as u16;
-        self.put(u64::from(len) | u64::from(!len) << 16, 32);
+        self.put((len, 16));
+        self.put((!len, 16));
         self.flush();
         self.out[self.at..self.at + raw.len()].copy_from_slice(raw);
         self.at += raw.len();
     }
 
-    fn coded(&mut self, raw: &[u8], lens: &[u8; 257]) {
-        // A block with 257 literal codes, 2 distance codes and all 19 lengths
-        // of the code for lengths. That one has 4 bits for 0 to 15, and none
-        // for 16 to 18, which come first.
-        self.put(0b100 | 1 << 8 | 15 << 13, 17);
-        self.put(0, 9);
-        self.flush();
-        for _ in 0..16 {
-            self.put(4, 3);
+    /// One block, coded if that saves 0.5%. Stored bytes unpack faster.
+    fn block(&mut self, raw: &[u8]) {
+        let mut counts = [0; 257];
+        raw.iter().for_each(|b| counts[usize::from(*b)] += 1);
+        counts[END] = 1;
+        let lens = lengths(counts, LONGEST);
+        // The lengths are coded too. Two distance codes, which are not used,
+        // make up the shortest valid list.
+        let list = lens.iter().chain(&[1, 1]);
+        let mut counts2 = [0; 19];
+        list.clone().for_each(|l| counts2[usize::from(*l)] += 1);
+        let lens2 = lengths(counts2, 7);
+        if (size(&counts, &lens) + size(&counts2, &lens2)) / 8 + 10 >= raw.len() - raw.len() / 200 {
+            return self.stored(raw);
+        }
+        // A block with 257 literal codes, 2 distance codes and 19 length codes.
+        self.put((0b100 | 1 << 8 | 15 << 13, 16));
+        self.put((1, 1));
+        for i in [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15] {
+            self.put((lens2[i].into(), 3));
             self.flush();
         }
-        for l in lens.iter().chain(&[1, 1]) {
-            self.put(u64::from(l.reverse_bits() >> 4), 4);
+        let codes2 = codes(&lens2);
+        for l in list {
+            self.put(codes2[usize::from(*l)]);
             self.flush();
         }
-        let codes = codes(lens);
+        let codes = codes(&lens);
         let (fours, rest) = raw.as_chunks::<4>();
         for four in fours {
-            four.iter().for_each(|b| self.put(codes[usize::from(*b)], lens[usize::from(*b)]));
+            four.iter().for_each(|b| self.put(codes[usize::from(*b)]));
             self.flush();
         }
         for i in rest.iter().map(|b| usize::from(*b)).chain([END]) {
-            self.put(codes[i], lens[i]);
+            self.put(codes[i]);
             self.flush();
         }
     }
@@ -151,19 +185,10 @@ impl Bits {
 pub fn deflate(raw: &[u8], last: bool) -> Vec<u8> {
     let most = raw.len() + raw.len().div_ceil(BLOCK) * 6 + 6;
     let mut bits = Bits { out: vec![0; most + 8], at: 0, buf: 0, have: 0 };
-    for block in raw.chunks(BLOCK) {
-        let mut counts = [0; 257];
-        block.iter().for_each(|b| counts[usize::from(*b)] += 1);
-        counts[END] = 1;
-        let lens = lengths(counts);
-        let coded: usize = counts.iter().zip(&lens).map(|(c, l)| *c as usize * usize::from(*l)).sum();
-        // With 139 bytes of code lengths. Stored bytes unpack faster, so a code
-        // has to save 1%.
-        if coded / 8 + 139 < block.len() / 100 * 99 { bits.coded(block, &lens) } else { bits.stored(block) }
-    }
+    raw.chunks(BLOCK).for_each(|b| bits.block(b));
     if last {
         // An empty block with the fixed code, marked as the last.
-        bits.put(0b011, 10);
+        bits.put((0b011, 10));
         bits.align();
     } else if bits.have > 0 {
         bits.stored(&[]);
@@ -225,24 +250,50 @@ mod tests {
             *c = a;
             (a, b) = (b, a + b);
         }
-        let lens = lengths(counts);
-        let room: u32 = lens.iter().filter(|l| **l > 0).map(|l| 1 << (LONGEST - l)).sum();
-        assert!(lens.iter().all(|l| *l <= LONGEST) && room == 1 << LONGEST);
+        for longest in [9, LONGEST] {
+            let lens = lengths(counts, longest);
+            let room: u32 = lens.iter().filter(|l| **l > 0).map(|l| 1 << (longest - l)).sum();
+            assert!(lens.iter().all(|l| *l <= longest) && room == 1 << longest);
+        }
     }
 
     #[test]
-    fn picks_data_without_repeats() {
+    fn finds_repeats() {
         let mut r = 1;
         let noise = bytes(&mut r, CHUNK, 256, 1.0);
-        assert!(is_dense(&noise) && is_dense(&noise[..BLOCK]) && !is_dense(&noise[..BLOCK - 1]));
-        assert!(is_dense(&bytes(&mut r, CHUNK, 256, 1.05)));
+        assert!(few_repeats(&noise) && few_repeats(&noise[..65536]) && !few_repeats(&noise[..65535]));
+        assert!(few_repeats(&bytes(&mut r, CHUNK, 256, 1.05)));
         for part in [&[0][..], &[0xff], b"some text\n", &noise[..20_000]] {
-            assert!(!is_dense(&part.repeat(CHUNK / part.len())));
+            assert!(!few_repeats(&part.repeat(CHUNK / part.len())));
             // 5% of it anywhere is enough.
             let mut mixed = noise.clone();
             let at = random(&mut r) as usize % (CHUNK * 9 / 10);
             mixed[at..].iter_mut().zip(part.iter().cycle()).take(CHUNK / 20).for_each(|(m, p)| *m = *p);
-            assert!(!is_dense(&mixed));
+            assert!(!few_repeats(&mixed));
+        }
+    }
+
+    /// Numbers whose high bytes hardly change are no reason for larger blobs.
+    #[test]
+    fn numbers_stay_small() {
+        let mut r = 3;
+        let (mut sum, mut walk) = (0u32, 0f32);
+        let sorted = (0..CHUNK / 4).flat_map(|_| {
+            sum += random(&mut r) as u32 % 16384;
+            sum.to_le_bytes()
+        });
+        let sorted: Vec<u8> = sorted.collect();
+        let floats = (0..CHUNK / 4).flat_map(|_| {
+            walk += (random(&mut r) % 2001) as f32 / 1e5 - 0.01;
+            walk.to_le_bytes()
+        });
+        for raw in [&sorted, &floats.collect()] {
+            let mut z = flate2::Compress::new(flate2::Compression::new(6), false);
+            let mut level6 = Vec::with_capacity(2 * CHUNK);
+            z.compress_vec(raw, &mut level6, flate2::FlushCompress::Full).unwrap();
+            for small in [deflate(raw, false), Deflater::new().chunk(raw, false).unwrap()] {
+                assert!(small.len() * 1000 < level6.len() * 1005, "{} {}", small.len(), level6.len());
+            }
         }
     }
 
