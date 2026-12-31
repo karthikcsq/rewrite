@@ -129,6 +129,8 @@ if ! systemctl is-active -q layerfast.socket; then systemctl stop layerfast.serv
 systemctl enable -q layerfast.socket layerfast.service
 systemctl start layerfast.socket
 systemctl restart layerfast.service
+# Versions from before the socket unit delete the socket's file when they stop.
+[ -S /run/layerfast/layerfast.sock ] || systemctl restart layerfast.socket layerfast.service
 
 if [ -n "$builds" ] && [ ! -f "$docker" ]; then
   mkdir -p "$(dirname "$docker")"

@@ -84,7 +84,7 @@ systemd holds the socket, so requests wait while the front restarts. On a planne
 
 `tests/docker.py` kills the worker during loads, builds and commits, restarts the service during loads, and limits its memory to 40 MB. Nothing failed, and files and layer IDs stayed the same.
 
-A build or pull still fails if the front process itself is killed while it works on a layer, or if the socket unit is stopped by hand. A worker that hangs without ending is not noticed.
+A build or pull still fails if the front process itself is killed while it works on a layer. If the socket unit is stopped by hand, pulls fail and builds wait until it is back. A worker that hangs without ending is not noticed.
 
 ### ctr and Kubernetes
 

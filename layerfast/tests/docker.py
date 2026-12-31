@@ -51,8 +51,8 @@ def meanwhile(act, work):
 
     def loop():
         while not stop.is_set():
-            time.sleep(random.uniform(0.02, 0.6))
             act()
+            time.sleep(0.01)
     t = threading.Thread(target=loop)
     t.start()
     try:
@@ -62,11 +62,23 @@ def meanwhile(act, work):
         t.join()
 
 
+def restart():
+    time.sleep(random.uniform(0.3, 0.9))
+    run("systemctl", "restart", "layerfast")
+
+
+limits = {}
+
+
 def kill_worker():
+    """Kills a worker once it has worked for a while. An idle one uses no CPU."""
     for p in worker():
         try:
-            os.kill(p, 9)
-        except ProcessLookupError:
+            with open(f"/proc/{p}/stat") as f:
+                ticks = sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13]))
+            if ticks > limits.setdefault(p, random.randint(3, 25)):
+                os.kill(p, 9)
+        except (ProcessLookupError, FileNotFoundError):
             pass
 
 
@@ -142,7 +154,7 @@ passed("worker killed during builds", f"{n} layers taken over by containerd")
 start = time.time()
 for _ in range(ROUNDS):
     forget()
-    meanwhile(lambda: (time.sleep(0.3), run("systemctl", "restart", "layerfast")), load)
+    meanwhile(restart, load)
     assert tree(IMAGE) == want
 passed("service restarted during loads", f"{log(start, 'listening on')} restarts")
 
