@@ -17,3 +17,10 @@ Slow libraries, rewritten to be fast. Each folder is one project with its own RE
 - Match the original's output and errors, and test both on the same random and damaged input.
 - Benchmark whole operations as well as the inner loop, and list what did not get faster.
 - Use Rust, so one source builds for x86-64 and ARM on Linux, macOS and Windows. Use assembly only where a benchmark shows it is worth a second copy.
+
+## License
+
+[MIT](LICENSE), except for these, which are under Apache 2.0 like the projects they come from:
+
+- `buildkit-gzip/` and `buildkit-zstd/`, patches to [BuildKit](https://github.com/moby/buildkit)
+- `layerfast/proto/`, files from [containerd](https://github.com/containerd/containerd)

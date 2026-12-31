@@ -7,6 +7,7 @@ name = "pygfast"
 version = "0.1.0"
 description = "Rust regex engine and lexer loop for Pygments"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = ["pygments>=2.17.2"]
 
