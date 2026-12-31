@@ -828,6 +828,13 @@ mod tests {
         }
     }
 
+    /// `gunzip` decodes in `take` too, and a panic there must not leave the workers waiting.
+    #[test]
+    fn a_panic_in_take() {
+        let take = |i| if i == 3 { panic!("on purpose") } else { Ok(()) };
+        assert!(ordered::run(1000, || (), |(), i| Ok(i), take).is_err());
+    }
+
     /// Blocks without output must not make every thread read to the end.
     #[test]
     fn empty_blocks() {

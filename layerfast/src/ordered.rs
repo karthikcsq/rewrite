@@ -123,10 +123,4 @@ mod tests {
             assert_eq!(taken, bad);
         }
     }
-
-    #[test]
-    fn ends_after_a_panic_in_take() {
-        let r = run(1000, || (), |(), i| Ok(i), |i| if i == 3 { panic!("on purpose") } else { Ok(()) });
-        assert!(r.is_err());
-    }
 }
