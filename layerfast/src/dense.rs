@@ -11,9 +11,9 @@ const BLOCK: usize = 16384;
 const LONGEST: u8 = 14;
 const END: usize = 256;
 
-/// Whether fewer than 1 in 125 strings of 8 bytes occur twice. One is looked up per 16 bytes:
-/// the one whose first two bytes score highest, so that two copies tend to pick
-/// the same one. Other data shows its repeats early and leaves.
+/// Whether fewer than 1 in 125 strings of 8 bytes occur twice. One is looked up
+/// per 16 bytes: the one whose first two bytes score highest, so that two copies
+/// tend to pick the same one. Other data shows its repeats early and leaves.
 pub fn few_repeats(raw: &[u8]) -> bool {
     const STEP: usize = 16;
     if raw.len() < 65536 {
