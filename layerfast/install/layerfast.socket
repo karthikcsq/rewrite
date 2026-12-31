@@ -1,0 +1,13 @@
+[Unit]
+Description=Socket of layerfast
+Before=containerd.service
+
+[Socket]
+# Requests wait here while the service restarts.
+ListenStream=/run/layerfast/layerfast.sock
+SocketMode=0600
+# However often the service fails, keep the socket.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

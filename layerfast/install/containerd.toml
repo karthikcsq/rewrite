@@ -1,9 +1,21 @@
-# Add to /etc/containerd/config.toml (version 3, containerd 2.x).
+# /etc/containerd/conf.d/layerfast.toml (containerd 2.x)
 version = 3
 
 [proxy_plugins.layerfast]
   type = "diff"
   address = "/run/layerfast/layerfast.sock"
 
+# Docker. When layerfast declines a layer, containerd's own code ("walking") does it.
 [plugins.'io.containerd.service.v1.diff-service']
   default = ["layerfast", "walking"]
+
+# ctr and Kubernetes. Never name layerfast here itself: this list has no second
+# choice. Containerd asks its own diff service instead, which has the order above.
+[proxy_plugins.layerfast-or-walking]
+  type = "diff"
+  address = "/run/containerd/containerd.sock"
+
+[[plugins.'io.containerd.transfer.v1.local'.unpack_config]]
+  platform = "linux/amd64"
+  snapshotter = "overlayfs"
+  differ = "layerfast-or-walking"
